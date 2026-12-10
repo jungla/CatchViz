@@ -18,8 +18,7 @@ from poster_generator_lang import (
 )
 
 st.set_page_config(
-    page_title="Export A0 Poster - CatchViz",
-    page_icon="📜",
+    page_title="Report Generator Page",
     layout="wide",
 )
 
@@ -66,7 +65,7 @@ with col_top1:
         options=[
             "Bony Fishes Landings (CATCH)",
             "Sharks and Rays Landings (SHARK)",
-            "Coral Reef Restoration Projects (RESTORATION)",
+#            "Coral Reef Restoration Projects (RESTORATION)",
         ],
         horizontal=True,
     )

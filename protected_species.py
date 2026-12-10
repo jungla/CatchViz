@@ -5,7 +5,7 @@ import plotly.express as px
 # --- Page Config ---
 st.set_page_config(
     page_title="Marine Protected Species List, Zanzibar",
-    page_icon="🌊",
+    page_icon="🎣",
     layout="wide",
     initial_sidebar_state="expanded",
 )
