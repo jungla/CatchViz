@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="850.17902mm"
+   height="248.98204mm"
+   viewBox="0 0 850.17902 248.98204"
+   version="1.1"
+   id="svg1"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1">
+    <clipPath
+       clipPathUnits="userSpaceOnUse"
+       id="clipPath18-7">
+      <rect
+         style="fill:#107cbc;fill-opacity:1;stroke:#ffffff;stroke-width:2;stroke-dasharray:none;stroke-opacity:1"
+         id="rect19-1"
+         width="875"
+         height="292.5"
+         x="-45.064213"
+         y="159.91216" />
+    </clipPath>
+    <clipPath
+       clipPathUnits="userSpaceOnUse"
+       id="clipPath18">
+      <rect
+         style="fill:#107cbc;fill-opacity:1;stroke:#ffffff;stroke-width:2;stroke-dasharray:none;stroke-opacity:1"
+         id="rect19"
+         width="875"
+         height="292.5"
+         x="-45.064213"
+         y="159.91216" />
+    </clipPath>
+  </defs>
+  <g
+     id="layer1"
+     transform="translate(283.36875,17.78172)">
+    <path
+       style="fill:#b3d8f1;fill-opacity:1;stroke:none;stroke-width:1.1177;stroke-linecap:butt;stroke-linejoin:miter;stroke-dasharray:none;stroke-opacity:1"
+       d="m -44.879957,177.36528 c 0,0 141.196327,71.29263 300.227377,77.804 299.6906,12.27053 211.24565,-2.06523 432.45763,-28.84352 182.63669,-22.10865 408.94075,-6.27804 585.91035,32.14297 176.9696,38.42105 -142.0414,277.09713 -142.0414,277.09713 L -46.570945,561.17988 Z"
+       id="path9-0"
+       clip-path="url(#clipPath18-7)"
+       transform="matrix(0.9714874,0,0,0.82397801,-239.58944,-163.92681)" />
+    <path
+       style="fill:#6fb9e7;fill-opacity:1;stroke:none;stroke-width:1.1177;stroke-linecap:butt;stroke-linejoin:miter;stroke-dasharray:none;stroke-opacity:1"
+       d="m -50.063765,196.76223 c 0,0 101.98718,34.73807 260.797285,46.57096 296.88978,22.12117 247.99028,-11.64274 469.20226,-38.42103 182.63669,-22.10865 416.81002,15.13556 593.77962,53.55657 176.9696,38.42105 -142.0414,277.09713 -142.0414,277.09713 L -46.570945,561.17988 Z"
+       id="path9"
+       clip-path="url(#clipPath18)"
+       transform="matrix(0.9714874,0,0,0.82397801,-239.4619,-141.57734)" />
+  </g>
+</svg>

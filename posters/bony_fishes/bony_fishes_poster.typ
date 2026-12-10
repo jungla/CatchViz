@@ -1,116 +1,85 @@
-// CatchViz - Artisanal Bony Fishes Landings A0 Poster Template
+// CatchViz - Artisanal Bony Fishes Landings A0 Poster Template (English)
 #import "master_template.typ": *
 
 #let start_date = "2010-01-01"
-#let end_date = "2026-11-18"
-#let selected_sites = "kigombe"
-#let total_catch = "8,563.0 kg"
-#let num_records = "2,350"
-#let avg_catch = "5.46 kg"
+#let end_date = "2026-11-25"
+#let selected_location = "Bwawani"
+#let total_catch = "624.0 kg"
+#let num_records = "39"
+#let avg_catch = "23.11 kg"
 #let logo_filename = "wcs_logo.png"
-#let site_rows = (
-    [Kigombe], [2,350], [8,563.0],
-)
 
 #wcs_poster(
   header: poster_header(
     logo_filename: logo_filename,
     kicker: "WCS TANZANIA MARINE PROGRAM  •  CATCH MONITORING PLATFORM",
-    title: "Overview — How is the fishery doing, and how do districts/BMUs compare?",
+    title: [#selected_location] + " Landing Site",
     meta_items: (
-      [*Target Group:* Bony Fishes],
-      [*Period:* #start_date to #end_date],
-      [*Sites:* #selected_sites],
+      [#start_date to #end_date],
     ),
-    badge_text: "A0 FISHERY\nBRIEF",
-    kpis: (
-      banner_kpi(value: total_catch, label: "Total Catch Recorded"),
-      banner_kpi(value: num_records, label: "Landing Records"),
-      banner_kpi(value: avg_catch, label: "Average Catch / Trip"),
-    ),
+    // badge_text: "A0 FISHERY\nBRIEF",
   ),
 
-  footer: poster_footer(
-    protocol_title: "Monitoring Protocol & Open-Access Data Citation",
-    protocol_body: [
-      *Field Protocol:* Catch data are gathered via standardized KoboToolbox digital surveys by trained community enumerators in collaboration with Beach Management Units (BMUs) and Fisheries Officers.
-      #h(16pt) • #h(16pt)
-      *Data Archive:* Curated and synchronized every 10 days via Zenodo (*DOI: 10.5281/zenodo.15229813*).
-    ],
-    generated_time: "2026-11-19 15:32",
-  ),
+  footer: poster_footer(),
 
   // ROW 1, COL 1
   card(
-    title: "Where are artisanal landings concentrated along the coast?",
-    subtitle: "Spatial distribution of monitored landings across Tanzania and Zanzibar.",
-    takeaway: [
-      *What this shows:* Circle area reflects relative sampling volume per landing site. Concentration around key coastal hubs highlights where monitoring coverage and fishing pressure are highest.
-    ],
-  )[
-    #image("figures/fig_map.png", width: 100%, height: 1fr, fit: "contain")
-  ],
+    title: "What type of vessels are most frequent?",
+    takeaway: [Each bar shows how many fishing trips (landings) were recorded for each type of boat. A longer bar means that type of boat made more frequent trips to the landing site.
 
-  // ROW 1, COL 2
-  card(
-    title: "How do landing sites compare, and which species groups dominate?",
-    subtitle: "Site-level catch volume and composition across reef fish, small pelagics, and tuna-like species.",
-    takeaway: [
-      *What this shows:* High dominance of reef-associated fishes indicates strong reliance on nearshore coral reef habitats, underscoring the importance of local BMU reef closures and gear rules.
-    ],
-  )[
-    #stack(
-      dir: ttb,
-      spacing: 10pt,
-      wcs_table(
-        columns: (2fr, 1fr, 1fr),
-        align: (left, right, right),
-        header: ([*Landing Site*], [*Records*], [*Total Catch (kg)*]),
-        ..site_rows,
-      ),
-      image("figures/fig_species_group.png", width: 100%, height: 1fr, fit: "contain"),
-    )
-  ],
+      *Keep in mind:*
 
-  // ROW 2, COL 1
-  card(
-    title: "Which fishing vessels drive the bulk of artisanal landings?",
-    subtitle: "Recorded landing trips categorized by vessel class across active operations.",
-    takeaway: [
-      *What this shows:* Traditional small sail boats (ngalawa/mashua) account for the vast majority of trips, meaning fisheries interventions must remain accessible to non-motorized small-scale fishers.
+      - _More trips don’t always mean more fish_: High numbers show which boats are most active, not which caught the most weight. Smaller boats often make many short trips, while larger boats make fewer trips with bigger catches.
+
+      - _Your records count_: Every recorded landing helps prove the hard work and presence of our fishing community.
     ],
   )[
     #image("figures/fig_boat.png", width: 100%, height: 1fr, fit: "contain")
   ],
 
-  // ROW 2, COL 2
+  // ROW 1, COL 2
   card(
-    title: "Which gears catch the most fish — and which risk juvenile harvest?",
-    subtitle: "Frequency of fishing gears utilized across recorded artisanal operations.",
+    title: "Which gears are used at the landing site?",
     takeaway: [
-      *What this shows:* Basket traps (madema) and lines dominate bony fish landings, whereas fine-mesh nets and spearguns warrant close size-selectivity tracking to prevent juvenile depletion.
+      Each bar shows how many times a specific gear type was used and recorded. A longer bar means that gear type is being used more frequently for trips to this landing site.
+
+      *Keep in mind:*
+
+      - _More records ≠ more fish_: High numbers show which gear is used most often, not which caught the most weight. Gear like hand lines or traps might be used for many small trips, while other gears might go out less often but bring back larger catches.
+
+      - _Recognizing Local Skills_: Tracking gear types highlights the range of traditional and modern techniques our fishers rely on across different seasons and target species.
     ],
   )[
     #image("figures/fig_gear.png", width: 100%, height: 1fr, fit: "contain")
   ],
 
-  // ROW 3, COL 1
+  // ROW 2, COL 1
   card(
-    title: "How has monitoring effort and landing intensity changed over time?",
-    subtitle: "Monthly record counts illustrating temporal survey coverage and seasonal shifts.",
+    title: "Which species groups dominate at the landing site?",
     takeaway: [
-      *What this shows:* Monthly fluctuations reflect both seasonal monsoon fishing patterns (Kaskazi vs. Kusi) and enumerator survey consistency across reporting periods.
+      Each slice shows the share of recorded landings represented by each fish group at the landing site. A larger slice means that fish group appeared more frequently in catches.
+
+      *Keep in mind:*
+
+      - _Frequency vs. total weight_: Larger slices show how often a fish group is caught across trips, not necessarily the heaviest total weight.
+
+      - _Tracking ocean health_: Watching how our catch mix shifts over time helps us spot seasonal changes and protect the fish stocks our community depends on.
     ],
   )[
-    #image("figures/fig_effort.png", width: 100%, height: 1fr, fit: "contain")
+    #image("figures/fig_species_group.png", width: 100%, height: 1fr, fit: "contain")
   ],
 
-  // ROW 3, COL 2
+  // ROW 2, COL 2
   card(
     title: "Is catch per unit effort (CPUE) declining, stable, or recovering?",
-    subtitle: "Trip-level CPUE (kg / fisher / hour) with fitted linear regression trajectory.",
     takeaway: [
-      *What this shows:* CPUE standardizes catch by crew size and hours fished—a flat or rising trend suggests stable stock availability, whereas a sustained downward slope signals local overfishing.
+      Each dot shows the monthly average catch weight per fisher for every hour spent fishing. The dashed line cuts through the dots to show the overall direction—whether catch rates are rising, falling, or staying steady over time.
+
+      *Keep in mind:*
+
+      - _High and low months are normal_: Dots scattered above or below the dashed line reflect seasonal highs or slow periods—the trend line helps us see the bigger picture beyond short-term ups and downs.
+
+      - _Measuring fishing effort_: Because this tracks catch per hour rather than just total weight, it helps our community see if fishers are having to work longer and harder to bring home the same amount of fish.
     ],
   )[
     #image("figures/fig_cpue.png", width: 100%, height: 1fr, fit: "contain")

@@ -1,139 +1,103 @@
-// CatchViz - Elasmobranchs (Sharks & Rays) Landings A0 Poster Template
+// CatchViz - Bango la Takwimu za Papa na Taa (Kiswahili)
 #import "master_template.typ": *
 
-#let start_date = "2010-01-02"
-#let end_date = "2026-11-17"
-#let selected_sites = "28 sites selected (bububu/malindi, bwawani, chole, kigombe...)"
-#let num_records = "9,702"
-#let num_species = "107"
-#let total_weight = "27,712.4 kg"
-#let threat_pct = "16.0%"
-#let threat_count = "1,553"
+#let start_date = "2021-04-09"
+#let end_date = "2026-11-27"
+#let selected_location = "Bwawani"
+#let num_records = "827"
+#let num_species = "27"
+#let total_weight = "92.0 kg"
+#let threat_pct = "31.7%"
+#let threat_count = "262"
 #let logo_filename = "wcs_logo.png"
 
 #wcs_poster(
-  rows: (1fr, 1fr, 1fr, 0.85fr),
-  gutter: 16pt,
-
   header: poster_header(
     logo_filename: logo_filename,
-    kicker: "WCS TANZANIA MARINE PROGRAM  •  ELASMOBRANCH MONITORING",
-    title: "Sharks & Rays Landings — Species Risk, Size Structure & Gear Pressure",
+    kicker: "WCS TANZANIA MARINE PROGRAM  •  SHARK & RAY MONITORING PROGRAM",
+    title: "Mwalo wa " + [#selected_location],
     meta_items: (
-      [*Target Group:* Sharks & Rays],
-      [*Period:* #start_date to #end_date],
-      [*Sites & Markets:* #selected_sites],
-    ),
-    badge_text: "A0 ELASMOBRANCH\nBRIEF",
-    kpis: (
-      banner_kpi(value: num_records, label: "Total Landings Sampled"),
-      banner_kpi(value: num_species, label: "Identified Species"),
-      banner_kpi(value: total_weight, label: "Total Weight Recorded"),
-      banner_kpi(
-        value: threat_pct,
-        label: "Threatened (CR / EN / VU)",
-        sublabel: threat_count + " IUCN Red List Individuals",
-        num_color: rgb("#dc2626"),
-        top_color: rgb("#dc2626"),
-      ),
+      [#start_date hadi #end_date],
     ),
   ),
 
-  footer: poster_footer(
-    protocol_title: "Conservation & Policy Implications",
-    protocol_body: [
-      *Prevalence of Immature Catches:* High proportions of juvenile individuals underscore the urgent need to protect critical coastal nursery habitats.
-      #h(16pt) • #h(16pt)
-      *CITES & National Action:* Several landed taxa (Hammerheads, Wedgefish, Guitarfish) are CITES Appendix II listed, requiring coordinated BMU gear and landing compliance.
-    ],
-    generated_time: "2026-11-19 13:33",
-  ),
+  footer: poster_footer(),
 
   // ROW 1, COL 1
   card(
-    title: "Where are elasmobranch landings concentrated along the coast?",
-    subtitle: "Artisanal shark and ray monitoring locations across mainland Tanzania and Zanzibar.",
+    title: "Ni papa na taa gani wanaovuliwa kwa wingi zaidi?",
     takeaway: [
-      *What this shows:* Circle area reflects sampling volume per landing site or market, identifying key coastal hotspots for elasmobranch trade and bycatch.
-    ],
-  )[
-    #image("figures/fig_map.png", width: 100%, height: 1fr, fit: "contain")
-  ],
+      Kila mstari unaonyesha idadi ya papa au taa wa kila aina waliovuliwa, wakipakwa rangi kulingana na kiwango chao cha hatari ya kutoweka duniani.
 
-  // ROW 1, COL 2
-  card(
-    title: "How has elasmobranch survey effort varied across seasons?",
-    subtitle: "Monthly record counts across active landing sites and wholesale markets.",
-    takeaway: [
-      *What this shows:* Seasonal spikes reflect monsoon-driven shifts in offshore driftnet and longline effort as well as enumerator coverage.
-    ],
-  )[
-    #image("figures/fig_effort.png", width: 100%, height: 1fr, fit: "contain")
-  ],
-
-  // ROW 2, COL 1
-  card(
-    title: "What share of landings belong to threatened IUCN Red List categories?",
-    subtitle: "Distribution across Critically Endangered (CR), Endangered (EN), Vulnerable (VU), NT, and LC.",
-    takeaway: [
-      *What this shows:* Heavy representation of CR, EN, and VU species highlights severe local fishing pressure on globally declining shark and ray populations.
-    ],
-  )[
-    #image("figures/fig_iucn.png", width: 100%, height: 1fr, fit: "contain")
-  ],
-
-  // ROW 2, COL 2
-  card(
-    title: "Which fishing gears capture the highest number of sharks and rays?",
-    subtitle: "Frequency of gear types associated with recorded elasmobranch landings.",
-    takeaway: [
-      *What this shows:* Gill nets and hook-and-line operations drive most captures, pointing to priority gears for bycatch mitigation and mesh-size regulation.
-    ],
-  )[
-    #image("figures/fig_gear.png", width: 100%, height: 1fr, fit: "contain")
-  ],
-
-  // ROW 3, COL 1
-  card(
-    title: "Which shark and ray species dominate artisanal catches?",
-    subtitle: "Most frequently documented taxa ranked by specimen count and color-coded by IUCN status.",
-    takeaway: [
-      *What this shows:* Identifying dominant species enables targeted species-specific protection and CITES trade monitoring at primary landing hubs.
+      *Kumbuka:*
+      - _Spishi zinazolindwa_: Baadhi ya spishi zinazovuliwa sana (kama papa mbinguni, vovwe, na charawe) zinalindwa kimataifa, hivyo kuzirekodi mwaloni husaidia BMU kusimamia uvuvi ipasavyo.
     ],
   )[
     #image("figures/fig_species.png", width: 100%, height: 1fr, fit: "contain")
   ],
 
-  // ROW 3, COL 2
+  // ROW 1, COL 2
   card(
-    title: "How do female-to-male sex ratios vary across landed species?",
-    subtitle: "Ratio of landed female to male specimens relative to 1:1 parity.",
+    title: "Ni papa na taa wangapi waliovuliwa ni wa spishi zilizo hatarini?",
     takeaway: [
-      *What this shows:* Skewed sex ratios can indicate spatial sexual segregation or disproportionate harvest of breeding females in coastal pupping grounds.
+      Nguzo zinapanga mavuno yote yaliyorekodiwa kuanzia hatari kubwa zaidi (CR = Hatarini Sana, EN = Hatarini, VU = Katika Hatari) hadi hatari ndogo (NT = Karibu na Hatari, LC = Wasiwasi Mdogo).
+
+      *Kumbuka:*
+      - _Kulinda akiba ya baadaye_: Idadi kubwa kwenye nguzo nyekundu, chungwa, na njano inaonyesha uvuvi unaleta shinikizo kubwa kwa spishi ambazo tayari zinapungua.
+    ],
+  )[
+    #image("figures/fig_iucn.png", width: 100%, height: 1fr, fit: "contain")
+  ],
+
+  // ROW 2, COL 1
+  card(
+    title: "Ni zana gani za uvuvi zinazovua papa na taa wengi zaidi?",
+    takeaway: [
+      Nguzo zinalinganisha idadi ya papa (bluu) na taa (kijani) waliovuliwa kwa kila aina ya zana ya uvuvi.
+
+      *Kumbuka:*
+      - _Uchaguzi wa zana ni muhimu_: Kutumia nyavu zenye macho yanayokubalika na kuachia hai papa na taa wasiohitajika husaidia kupunguza mavuno ya bahati mbaya.
+    ],
+  )[
+    #image("figures/fig_gear.png", width: 100%, height: 1fr, fit: "contain")
+  ],
+
+  // ROW 2, COL 2
+  card(
+    title: "Je, papa na taa walilengwa au walivuliwa kwa bahati mbaya?",
+    takeaway: [
+      Mchoro huu wa duara unaonyesha sehemu ya papa na taa ambao wavuvi walitoka mahususi kuwavua dhidi ya wale walionaswa kwa bahati mbaya pamoja na samaki wengine.
+
+      *Kumbuka:*
+      - _Kupunguza mavuno ya bahati mbaya_: Kujua kama papa na taa wanalengwa au wananaswa kwa bahati mbaya husaidia wavuvi na BMU kuchagua zana na maeneo sahihi ya uvuvi.
+    ],
+  )[
+    #image("figures/fig_targeted.png", width: 100%, height: 1fr, fit: "contain")
+  ],
+
+  // ROW 3, COL 1
+  card(
+    title: "Je, wavuvi wanavua majike wengi zaidi au madume?",
+    takeaway: [
+      Kila nguzo inahesabu idadi ya spishi zenye majike wengi kuliko madume (kulia mwa mstari wa nukta) au madume wengi kuliko majike (kushoto mwa mstari wa nukta).
+
+      *Kumbuka:*
+      - _Kulinda mama wa papa na taa_: Kuvua majike wengi zaidi kunapunguza idadi ya watoto wanaozaliwa kila mwaka na kuchelewesha ongezeko la samaki baharini.
     ],
   )[
     #image("figures/fig_sex_ratio.png", width: 100%, height: 1fr, fit: "contain")
   ],
 
-  // ROW 4, COL 1
+  // ROW 3, COL 2
   card(
-    title: "Are landed specimens mature adults or immature juveniles?",
-    subtitle: "Morphometric size distributions (Total Length, Disc Width) relative to size-at-maturity (Lm).",
+    title: "Je, papa na taa wanaovuliwa wamefikia umri wa kuzaa?",
     takeaway: [
-      *What this shows:* Specimens falling below published Lm thresholds indicate capture prior to first reproduction, threatening stock replenishment.
+      Nguzo zinalinganisha ukubwa wa samaki na ukubwa wa kuzaa (mstari wa nukta kwenye 1.0) kwa papa (bluu) na taa (kijani). Kushoto mwa mstari ni wachanga; kulia ni wakubwa wanaoweza kuzaa.
+
+      *Kumbuka:*
+      - _Kuacha samaki wachanga wakue_: Kuvua samaki wachanga kabla hawajafikia ukubwa wa kuzaa kunapunguza idadi ya papa na taa baharini miaka ijayo.
     ],
   )[
     #image("figures/fig_size_dist.png", width: 100%, height: 1fr, fit: "contain")
-  ],
-
-  // ROW 4, COL 2
-  card(
-    title: "What proportion of all measured catches are below maturity?",
-    subtitle: "Aggregate maturity ratio (Body Size / Lm) across sexed elasmobranch specimens.",
-    takeaway: [
-      *What this shows:* Ratios below 1.0 represent immature juveniles; high juvenile share confirms coastal fishing grounds overlap with nursery habitats.
-    ],
-  )[
-    #image("figures/fig_maturity.png", width: 100%, height: 1fr, fit: "contain")
   ],
 )

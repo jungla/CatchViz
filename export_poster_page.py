@@ -2,7 +2,7 @@
 export_poster_page.py
 =====================
 Dedicated Streamlit page in CatchViz for generating and exporting A0 management
-and scientific posters formatted with Typst.
+and scientific posters formatted with Typst (English & Kiswahili).
 """
 
 import streamlit as st
@@ -11,16 +11,16 @@ import numpy as np
 from datetime import date, datetime
 from pathlib import Path
 
-from poster_generator import (
+from poster_generator_lang import (
     generate_poster,
     check_typst_available,
-    clean_label
+    clean_label,
 )
 
 st.set_page_config(
     page_title="Export A0 Poster - CatchViz",
     page_icon="📜",
-    layout="wide"
+    layout="wide",
 )
 
 # Header
@@ -39,7 +39,7 @@ st.markdown("""
 }
 </style>
 <h1 class="h1-custom">Tools</h1>
-<h2 class="h2-custom">Management & Scientific Poster Generator</h2>
+<h2 class="h2-custom">Report Generator</h2>
 """, unsafe_allow_html=True)
 
 st.markdown(
@@ -57,16 +57,27 @@ with col_status1:
             "(.typ markup + high-resolution figures) to compile on your machine (`brew install typst` or `pip install typst`)."
         )
 
-# Choose Dataset
-dataset_choice = st.radio(
-    "Select Program Activity / Dataset:",
-    options=[
-        "Bony Fishes Landings (CATCH)",
-        "Sharks and Rays Landings (SHARK)",
-        "Coral Reef Restoration Projects (RESTORATION)"
-    ],
-    horizontal=True
-)
+# Choose Dataset & Poster Language
+col_top1, col_top2 = st.columns([3, 1])
+
+with col_top1:
+    dataset_choice = st.radio(
+        "Select Program Activity / Dataset:",
+        options=[
+            "Bony Fishes Landings (CATCH)",
+            "Sharks and Rays Landings (SHARK)",
+            "Coral Reef Restoration Projects (RESTORATION)",
+        ],
+        horizontal=True,
+    )
+
+with col_top2:
+    lang_label = st.radio(
+        "Poster Language / Lugha:",
+        options=["English", "Kiswahili"],
+        horizontal=True,
+    )
+    lang_code = "sw" if lang_label == "Kiswahili" else "en"
 
 if "Restoration" in dataset_choice:
     report_type = "restoration"
@@ -80,6 +91,7 @@ else:
 
 is_sharks = (report_type == "sharks_rays")
 is_restoration = (report_type == "restoration")
+is_catch = (report_type == "bony_fishes")
 
 
 @st.cache_data
@@ -116,10 +128,16 @@ if is_restoration:
         df_raw = df_raw.drop(columns=[c for c in ['latitude', 'longitude'] if c in df_raw.columns])
         df_raw = pd.merge(df_raw, coords_sites, on='project_site', how='inner')
 
+elif is_sharks:
+    df_raw = df_raw[df_raw['survey'] == 'landing_site']
+
 # Date handling
-date_col = 'date' if 'date' in df_raw.columns else ('today' if 'today' in df_raw.columns else ('Date' if 'Date' in df_raw.columns else None))
-if date_col and not is_restoration:
-    df_raw[date_col] = pd.to_datetime(df_raw[date_col], errors='coerce').dt.date
+if is_restoration:
+    date_col = 'date'
+else:
+    date_col = 'today'
+
+df_raw[date_col] = pd.to_datetime(df_raw[date_col], format='mixed').dt.date
 
 # Filters
 st.subheader("⚙️ Poster Filters & Scope")
@@ -139,7 +157,7 @@ with col_f1:
             "Reporting Date Range:",
             value=(min_date, max_date),
             min_value=min_date,
-            max_value=max_date
+            max_value=max_date,
         )
         if len(date_range) == 2:
             start_date, end_date = date_range
@@ -151,18 +169,18 @@ with col_f1:
 # 2. Location filter
 with col_f2:
     if is_restoration:
-        loc_col = 'project_site' if 'project_site' in df_raw.columns else 'site_name'
+        loc_col = 'project_site'
     else:
-        loc_col = 'landing_site' if 'landing_site' in df_raw.columns else 'market'
+        loc_col = 'landing_site'
 
-    all_locs = sorted(df_raw[loc_col].dropna().unique().tolist()) if loc_col in df_raw.columns else []
-    selected_locs = st.multiselect(
-        f"Select {clean_label(loc_col)}(s):",
+    all_locs = sorted(df_raw[loc_col].dropna().unique().tolist())
+
+    selected_location = st.selectbox(
+        f"Select {clean_label(loc_col)}:",
         options=all_locs,
-        default=all_locs
     )
 
-# 3. Group filter (for Bony Fishes & Sharks/Rays; Restoration uses all records for selected project_sites)
+# 3. Group filter
 if not is_restoration:
     with col_f3:
         if is_sharks:
@@ -177,7 +195,7 @@ if not is_restoration:
             selected_groups = st.multiselect(
                 "Target Groups:",
                 options=all_groups,
-                default=[g for g in default_groups if g in all_groups] or all_groups
+                default=[g for g in default_groups if g in all_groups] or all_groups,
             )
         else:
             selected_groups = []
@@ -187,20 +205,22 @@ else:
 
 # Apply Filters
 filtered_df = df_raw.copy()
+
 if date_col and isinstance(start_date, (date, datetime)) and isinstance(end_date, (date, datetime)):
     filtered_df = filtered_df[(filtered_df[date_col] >= start_date) & (filtered_df[date_col] <= end_date)]
 
-if selected_locs and loc_col in filtered_df.columns:
-    filtered_df = filtered_df[filtered_df[loc_col].isin(selected_locs)]
+if selected_location and loc_col in filtered_df.columns:
+    filtered_df = filtered_df[filtered_df[loc_col] == selected_location]
 
 if selected_groups and group_col and group_col in filtered_df.columns:
     filtered_df = filtered_df[filtered_df[group_col].isin(selected_groups)]
 
 # Metrics Preview (matching restoration.py logic for restoration)
 st.markdown("### 📊 Filtered Data Summary")
-m1, m2, m3, m4 = st.columns(4)
 
 if is_restoration:
+    m1, m2, m3, m4 = st.columns(4)
+
     def _max_by_site(col_name: str) -> float:
         if filtered_df.empty or 'site_name' not in filtered_df.columns or col_name not in filtered_df.columns:
             return 0.0
@@ -220,72 +240,69 @@ if is_restoration:
         st.metric("Number of Tables in Nurseries", f"{int(total_nursery_tables):,}")
     with m4:
         st.metric("Total Area Transplanted (ha)", f"{total_area_restored:,.2f}")
-else:
+
+elif is_sharks:
+    m1, m2, m3 = st.columns(3)
     with m1:
         st.metric("Total Records", f"{len(filtered_df):,}")
     with m2:
-        if is_sharks:
-            wgt = filtered_df['weight'].sum() if 'weight' in filtered_df.columns else 0
-            st.metric("Total Biomass (kg)", f"{wgt:,.1f}")
-        else:
-            wgt = filtered_df['weight_catch'].sum() if 'weight_catch' in filtered_df.columns else 0
-            st.metric("Total Catch (kg)", f"{wgt:,.1f}")
+        wgt = filtered_df['weight'].sum() if 'weight' in filtered_df.columns else 0
+        st.metric("Total Catch (kg)", f"{wgt:,.1f}")
     with m3:
-        if is_sharks:
-            sp_cnt = len(filtered_df['Scientific_name'].dropna().unique()) if 'Scientific_name' in filtered_df.columns else 0
-            st.metric("Species Count", f"{sp_cnt}")
-        else:
-            avg_w = filtered_df['weight_catch'].mean() if 'weight_catch' in filtered_df.columns else 0
-            st.metric("Avg Catch / Trip (kg)", f"{avg_w:,.2f}")
-    with m4:
-        n_loc = len(filtered_df[loc_col].dropna().unique()) if loc_col in filtered_df.columns else 0
-        st.metric("Monitored Locations", f"{n_loc}")
+        sp_cnt = len(filtered_df['Scientific_name'].dropna().unique()) if 'Scientific_name' in filtered_df.columns else 0
+        st.metric("Species Count", f"{sp_cnt}")
+
+else:
+    m1, m2, m3 = st.columns(3)
+    with m1:
+        st.metric("Total Records", f"{len(filtered_df):,}")
+    with m2:
+        wgt = filtered_df['weight_catch'].sum() if 'weight_catch' in filtered_df.columns else 0
+        st.metric("Total Catch (kg)", f"{wgt:,.1f}")
+    with m3:
+        avg_w = filtered_df['weight_catch'].mean() if 'weight_catch' in filtered_df.columns else 0
+        st.metric("Avg Catch / Trip (kg)", f"{avg_w:,.2f}")
 
 st.markdown("---")
 
-# Poster Action
-st.subheader("🚀 Generate A0 Poster")
-st.markdown(
-    "Click below to generate all high-resolution publication charts, compile the Typst document, "
-    "and download the complete A0 poster."
-)
-
-if st.button("🎨 Build & Export A0 Poster", type="primary", use_container_width=True):
+if st.button("Build & Export Report", type="primary", use_container_width=True):
     if filtered_df.empty:
         st.error("No records found matching the specified filters. Please broaden your filter selection.")
     else:
-        with st.spinner("Generating 300 DPI figures & compiling Typst A0 poster..."):
+        with st.spinner(f"Generating Report ({lang_label})..."):
             meta = {
                 'start_date': start_date,
                 'end_date': end_date,
-                'selected_sites': selected_locs,
-                'selected_groups': selected_groups
+                'selected_location': selected_location,
+                'selected_groups': selected_groups,
             }
             res = generate_poster(
                 df=filtered_df,
                 report_type=report_type,
-                metadata=meta
+                metadata=meta,
+                lang=lang_code,
             )
 
+            timestamp = datetime.now().strftime('%Y%m%d_%H%M')
             if res['success'] and res['pdf_bytes']:
                 st.success(res['message'])
-                file_name = f"{report_type}_A0_poster_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf"
+                file_name = f"{report_type}_Report_{lang_code}_{timestamp}.pdf"
                 st.download_button(
-                    label="📥 Download A0 Poster (PDF)",
+                    label=f"📥 Download Report ({lang_label} PDF)",
                     data=res['pdf_bytes'],
                     file_name=file_name,
                     mime="application/pdf",
                     type="primary",
-                    use_container_width=True
+                    use_container_width=True,
                 )
             else:
                 st.warning(res['message'])
-                st.info("You can download the full Typst source code and figures archive below:")
-                zip_name = f"{report_type}_poster_bundle_{datetime.now().strftime('%Y%m%d_%H%M')}.zip"
+                st.info("You can download the full source code and figures archive below:")
+                zip_name = f"{report_type}_poster_bundle_{lang_code}_{timestamp}.zip"
                 st.download_button(
-                    label="📦 Download Complete Typst Bundle (.zip)",
+                    label=f"📦 Download Complete Typst Bundle ({lang_label} .zip)",
                     data=res['zip_bytes'],
                     file_name=zip_name,
                     mime="application/zip",
-                    use_container_width=True
+                    use_container_width=True,
                 )

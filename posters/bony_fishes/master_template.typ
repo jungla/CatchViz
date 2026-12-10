@@ -1,23 +1,32 @@
 // CatchViz - Master A0 Poster Theme & Layout Components (WCS Tanzania Marine Program)
-// Shared across Bony Fishes, Elasmobranchs, and Coral Reef Restoration templates.
+// Shared across Bony Fishes, Elasmobranchs, and Coral Reef Restoration templates (*_en.typ & *_sw.typ).
 
 // =============================================================================
 // WCS TANZANIA MARINE PROGRAM PALETTE
 // =============================================================================
-#let wcs_sky = rgb("#58a6dc")       // Signature WCS banner sky blue
-#let wcs_ocean = rgb("#1d6fa5")     // Deep coastal blue for full-bleed banners
+
+#let wcs_sky = rgb("#6fb9e7ff")       // Signature WCS banner sky blue
+#let wcs_ocean = rgb("#1f72a9ff")     // Deep coastal blue for full-bleed banners
 #let wcs_bg = rgb("#f4f7f9")        // Soft cool page background
-#let wcs_slate = rgb("#1e293b")     // Primary dark charcoal text
-#let wcs_muted = rgb("#475569")     // Secondary subtitle text
+#let wcs_slate = rgb("#3b5379")     // Primary dark charcoal text
+#let wcs_muted = rgb("#1c283a")     // Secondary subtitle text
 #let wcs_line = rgb("#cbd5e1")      // Minimalist hairline border
 #let wcs_tint = rgb("#eef6fc")      // Soft blue highlight fill
+
+// IMPORT PACKAGES
+
+#import "@preview/lucide:0.1.0": lucide-icon
+#import "@preview/sicons:16.0.0": sicon
 
 // =============================================================================
 // PAGE & TYPOGRAPHY SETUP FUNCTION
 // =============================================================================
-#let setup_poster(body) = {
+
+#let setup_poster(lang: "{{LANG}}", body) = {
+  let active_lang = if lang.starts-with("{{") { "en" } else { lang }
+
   set page(
-    paper: "a0",
+    paper: "a1",
     flipped: false,
     margin: 0pt,
     fill: wcs_bg,
@@ -27,6 +36,7 @@
     font: ("Futura", "DejaVu Sans", "Helvetica", "Arial"),
     size: 20pt,
     fill: wcs_slate,
+    lang: active_lang,
   )
 
   body
@@ -35,58 +45,38 @@
 // =============================================================================
 // REUSABLE COMPONENTS
 // =============================================================================
-#let banner_kpi(value: "", label: "", sublabel: none, num_color: wcs_ocean, top_color: wcs_sky) = block(
-  fill: white,
-  inset: (x: 20pt, y: 16pt),
-  radius: 0pt,
-  stroke: (top: 4pt + top_color),
-  width: 100%,
-  align(center)[
-    #text(weight: "bold", size: 44pt, fill: num_color)[#value] \
-    #v(4pt)
-    #text(weight: "semibold", size: 20pt, fill: wcs_slate)[#label]
-    #if sublabel != none [
-      \ #v(2pt)
-      #text(size: 15pt, fill: wcs_muted)[#sublabel]
-    ]
-  ],
-)
 
 #let card(title: none, subtitle: none, takeaway: none, accent: wcs_sky, body) = block(
   width: 100%,
   height: 100%,
-  fill: white,
+  fill: none,
   inset: 22pt,
   radius: 0pt,
   stroke: (
-    top: 4pt + accent,
-    bottom: 0.75pt + wcs_line,
-    left: 0.75pt + wcs_line,
-    right: 0.75pt + wcs_line,
+    top: 0pt + wcs_line,
+    bottom: 0pt + wcs_line,
+    left: 0pt + wcs_line,
+    right: 0pt + wcs_line,
   ),
   breakable: false,
   {
     grid(
       columns: (1fr,),
-      rows: (auto, auto, 1fr),
+      rows: (auto, 1fr, auto),
       row-gutter: 10pt,
       if title != none [
         #text(weight: "bold", size: 25pt, fill: wcs_slate)[#title]
-        #if subtitle != none [
-          \ #v(3pt)
-          #text(size: 18pt, fill: wcs_muted)[#subtitle]
-        ]
       ],
+      align(center + horizon)[#body],
       if takeaway != none [
         #block(
           width: 100%,
-          fill: wcs_tint,
-          inset: (x: 16pt, y: 11pt),
-          stroke: (left: 4pt + wcs_ocean),
-          text(size: 19pt, fill: wcs_slate)[#takeaway],
+          fill: wcs_bg,
+          inset: (x: 0pt, y: 0pt),
+          stroke: (left: 0pt + wcs_ocean),
+          text(font: "Erato", size: 22pt, fill: wcs_muted)[#takeaway],
         )
       ],
-      align(center + horizon)[#body],
     )
   },
 )
@@ -108,125 +98,139 @@
 // =============================================================================
 #let poster_header(
   logo_filename: "wcs_logo.png",
-  kicker: "WCS TANZANIA MARINE PROGRAM  •  MONITORING PLATFORM",
+  kicker: "{{POSTER_ORG_SUBTITLE}}",
   title: "",
   meta_items: (),
-  badge_text: "A0 BRIEF",
-  banner_fill: wcs_ocean,
-  badge_fill: wcs_sky,
-  kpis: (),
-) = block(
-  fill: banner_fill,
-  inset: (x: 1.8cm, top: 1.3cm, bottom: 1.2cm),
-  radius: 0pt,
-  width: 100%,
-  {
-    grid(
-      columns: (150pt, 1fr, 180pt),
-      align: (center + horizon, left + horizon, right + horizon),
-      image("figures/" + logo_filename, width: 130pt),
-      pad(left: 22pt)[
-        #text(fill: rgb("#bae6fd"), weight: "bold", size: 20pt, tracking: 1pt)[#kicker]
-        #v(8pt)
-        #text(fill: white, weight: "bold", size: 39pt)[#title]
-        #v(10pt)
-        #text(fill: rgb("#e0f2fe"), size: 20.5pt)[
-          #meta_items.join([ #h(16pt) | #h(16pt) ])
-        ]
-      ],
-      align(right)[
-        #block(
-          fill: badge_fill,
-          inset: (x: 16pt, y: 12pt),
-          radius: 0pt,
-          text(fill: white, weight: "bold", size: 19pt)[#badge_text],
-        )
-      ],
-    )
-    if kpis.len() > 0 {
-      v(20pt)
-      grid(
-        columns: (1fr,) * kpis.len(),
-        gutter: 20pt,
-        ..kpis,
+  badge_text: "",
+  banner_fill: wcs_tint,
+) = {
+  let active_kicker = if type(kicker) == str and kicker.starts-with("{{") {
+    "WCS TANZANIA MARINE PROGRAM  •  CATCH MONITORING PLATFORM"
+  } else {
+    kicker
+  }
+
+  block(
+    fill: banner_fill,
+    radius: 0pt,
+    width: 100%,
+    clip: true,
+    {
+      place(
+        top + left,
+        dy: 20pt,
+        image("/templates/figures/top_banner.svg", width: 100%, fit: "cover"),
       )
-    }
-  },
-)
+
+      pad(
+        x: 1.8cm,
+        top: 1.3cm,
+        bottom: 1.2cm,
+        grid(
+          columns: (1fr, 180pt),
+          align: (left + horizon, right + horizon),
+          pad(left: 22pt)[
+            #text(fill: wcs_ocean, weight: "bold", size: 20pt, tracking: 1pt)[#active_kicker]
+            #v(8pt)
+            #text(fill: wcs_slate, weight: "bold", size: 39pt)[#title]
+            #v(10pt)
+            #text(fill: wcs_slate, size: 20.5pt)[
+              #meta_items.join([ #h(16pt) | #h(16pt) ])
+            ]
+          ],
+        ),
+      )
+    },
+  )
+}
 
 // =============================================================================
 // FULL-BLEED BOTTOM FOOTER BANNER
 // =============================================================================
 #let poster_footer(
-  protocol_title: "Monitoring Protocol & Data Attribution",
-  protocol_body: [],
-  generated_time: "",
+  protocol_body: [{{FOOTER_NOTE}} #h(10pt) • #h(10pt) Zenodo: *10.5281/zenodo.15229813*],
+  generated_time: "{{GENERATED_TIME}}",
   banner_fill: wcs_ocean,
-  accent: wcs_sky,
 ) = block(
-  fill: banner_fill,
-  inset: (x: 1.8cm, top: 1.1cm, bottom: 1.3cm),
   radius: 0pt,
-  stroke: (top: 4pt + accent),
   width: 100%,
+  clip: true,
   {
-    text(fill: rgb("#bae6fd"), weight: "bold", size: 21pt)[#protocol_title]
-    v(6pt)
-    text(fill: white, size: 19.5pt)[#protocol_body]
-    v(12pt)
-    line(length: 100%, stroke: 1.5pt + accent)
-    v(12pt)
-    grid(
-      columns: (1.05fr, 2.25fr, 1.1fr),
-      gutter: 22pt,
-      align: (left + horizon, left + horizon, right + horizon),
-      [
-        #text(weight: "bold", size: 27pt, fill: white)[Wildlife Conservation Society] \
-        #v(4pt)
-        #text(weight: "semibold", size: 21pt, fill: rgb("#bae6fd"))[WCS Tanzania Marine Program]
-      ],
-      text(size: 19pt, fill: rgb("#e0f2fe"))[
-        • Working in Tanzania since 1956 \
-        • Helping communities achieve equitable and sustainable resource management \
-        • Supporting MPAs in Mainland and Zanzibar to safeguard natural heritage \
-        • Informing decision-making and policy through monitoring and science
-      ],
-      text(size: 19pt, fill: white)[
-        *www.tanzania.wcs.org* \
-        \@wcs\_marine\_program\_tanzania \
-        f wcstanzania \
-        #v(6pt)
-        #text(size: 16.5pt, fill: rgb("#bae6fd"))[Exported from CatchViz • #generated_time]
+    place(
+      bottom + left,
+      image("/templates/figures/background_footer_v2.svg", width: 100%, fit: "stretch"),
+    )
+
+    pad(
+      x: 1.8cm,
+      top: 1.1cm,
+      bottom: 1.3cm,
+      text(size: 18pt, fill: white)[
+        #grid(
+          columns: (auto, 1fr, auto),
+          gutter: 24pt,
+          align: (left + horizon, left + horizon, center + horizon),
+          [
+            #lucide-icon("globe") www.tanzania.wcs.org \
+            #box(sicon(slug: "instagram", size: 15pt, icon-color: "white"), baseline: 15%) \@wcs\_marine\_program\_tanzania \
+            #box(sicon(slug: "bluesky", size: 15pt, icon-color: "white"), baseline: 15%) wcstanzaniamarine.bsky.social \
+            #box(sicon(slug: "facebook", size: 15pt, icon-color: "white"), baseline: 15%) wcstanzania
+          ],
+          [
+          ],
+          [
+            #grid(
+              columns: (auto, auto, auto),
+              gutter: 24pt,
+              align: (left + horizon, left + horizon, right + horizon),
+              [#image("/templates/figures/wcs_logo.png", height: 80pt)],
+              [#image("/templates/figures/Gov_Zbar.png", height: 80pt)],
+              [#image("/templates/figures/qrcode_zenodo.png", width: 80pt)],
+            )
+          ],
+        )
       ],
     )
   },
 )
 
 // =============================================================================
-// MASTER SINGLE-PAGE POSTER SHELL (Strict 1-Page A0 Lock)
+// MASTER SINGLE-PAGE POSTER SHELL (Strict 1-Page Lock)
 // =============================================================================
 #let wcs_poster(
+  lang: "{{LANG}}",
   header: none,
   footer: none,
-  rows: (1fr, 1fr, 1fr),
+  rows: (1fr, 1fr),
   columns: (1fr, 1fr),
   gutter: 18pt,
   ..cards,
-) = setup_poster[
+) = setup_poster(lang: lang)[
   #grid(
     columns: (1fr,),
     rows: (auto, 1fr, auto),
     row-gutter: 0pt,
     header,
-    pad(
-      x: 1.8cm,
-      y: 1.1cm,
-      grid(
-        columns: columns,
-        rows: rows,
-        gutter: gutter,
-        ..cards,
-      ),
+    block(
+      width: 100%,
+      height: 100%,
+      clip: true,
+      {
+        place(
+          top + left,
+          image("/templates/figures/top_page_edge.svg", width: 100%, height: 30pt, fit: "stretch"),
+        )
+        pad(
+          x: 1.8cm,
+          y: 1.1cm,
+          grid(
+            columns: columns,
+            rows: rows,
+            gutter: gutter,
+            ..cards,
+          ),
+        )
+      },
     ),
     footer,
   )
