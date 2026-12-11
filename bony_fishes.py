@@ -15,6 +15,26 @@ def read_data(filename):
     return df
 
 
+def get_default_active_sites(df, col_name, dt_col='datetime', recency_days=180, min_median_ratio=0.15):
+    """Select sites with recent data and substantial sample sizes relative to other sites."""
+    if col_name not in df.columns or df[col_name].dropna().empty:
+        return []
+    max_dt = df[dt_col].max()
+    recent_cutoff = max_dt - pd.Timedelta(days=recency_days)
+
+    stats = df.dropna(subset=[col_name]).groupby(col_name).agg(
+        total_records=(dt_col, 'count'),
+        last_record=(dt_col, 'max')
+    )
+    median_records = stats['total_records'].median()
+    active = stats[
+        (stats['last_record'] >= recent_cutoff) &
+        (stats['total_records'] >= median_records * min_median_ratio)
+    ].index.tolist()
+
+    return sorted(active) if active else sorted(stats.index.tolist())
+
+
 df = read_data('kobo_data/CATCH_kobo_data.csv')
 
 # --- Sidebar Filters ---
@@ -50,11 +70,13 @@ date_range = st.sidebar.date_input(
 start_date, end_date = date_range if len(date_range) == 2 else (min_date, max_date)
 
 all_sites = sorted(df['landing_site'].dropna().unique())
+default_sites = get_default_active_sites(df, 'landing_site', dt_col='datetime')
 selected_sites = st.sidebar.multiselect(
     "Select Site(s):",
     options=all_sites,
-    default=all_sites,
-    key='bony_site_filter'
+    default=default_sites,
+    key='bony_site_filter',
+    help="Defaults to sites with ongoing data collection in the past 6 months and substantial record counts."
 )
 
 all_groups = sorted(df['group_catch'].dropna().unique())
@@ -362,6 +384,75 @@ with st.container(border=True):
         ).mark_line(size=3)
 
         st.altair_chart((points + trendline).properties(height=340), width='stretch')
+
+# --- Additional Peskas-Style Catch & Efficiency Plots ---
+col_yield1, col_yield2 = st.columns(2)
+
+with col_yield1:
+    with st.container(border=True):
+        st.subheader("Landed Biomass Over Time by Species Group")
+        st.caption(
+            "Total recorded catch weight (kg) aggregated across each selected time interval and "
+            "partitioned by functional species group, highlighting seasonal biomass shifts."
+        )
+        catch_ts = (
+            filtered_df.dropna(subset=['weight_catch', 'group_catch'])
+            .groupby(['group_catch', pd.Grouper(key='datetime', freq=freq)])['weight_catch']
+            .sum()
+            .reset_index()
+            .rename(columns={'datetime': 'period', 'weight_catch': 'total_kg'})
+        )
+
+        if catch_ts.empty:
+            st.info("No catch weight records available for the selected filters.")
+        else:
+            fig_biomass_ts = alt.Chart(catch_ts).mark_bar().encode(
+                x=alt.X('period:T', title=f'Date ({time_agg})'),
+                y=alt.Y('total_kg:Q', title='Landed Catch Weight [kg]', stack='zero'),
+                color=alt.Color('group_catch:N', title='Species Group', scale=alt.Scale(scheme='set2')),
+                tooltip=[
+                    alt.Tooltip('period:T', title='Period', format='%Y-%m-%d'),
+                    alt.Tooltip('group_catch:N', title='Species Group'),
+                    alt.Tooltip('total_kg:Q', title='Catch Weight (kg)', format=',.1f')
+                ]
+            ).properties(height=300)
+            st.altair_chart(fig_biomass_ts, width='stretch')
+
+with col_yield2:
+    with st.container(border=True):
+        st.subheader("CPUE Distribution by Vessel Type")
+        st.caption(
+            "Distribution of catch per unit effort (kg / fisher / hour) across fishing vessel categories "
+            "(box = interquartile range, vertical line = median, trimmed at the 98th percentile for clarity)."
+        )
+        cpue_vessel_df = valid_cpue.dropna(subset=['boat_type', 'CPUE']).copy()
+
+        if cpue_vessel_df.empty:
+            st.info("No valid vessel CPUE records available for the selected filters.")
+        else:
+            upper_cap = cpue_vessel_df['CPUE'].quantile(0.98)
+            cpue_trimmed = cpue_vessel_df[cpue_vessel_df['CPUE'] <= upper_cap]
+
+            vessel_order = (
+                cpue_trimmed.groupby('boat_type')['CPUE']
+                .median()
+                .sort_values(ascending=False)
+                .index.tolist()
+            )
+
+            fig_cpue_box = alt.Chart(cpue_trimmed).mark_boxplot(
+                extent='min-max', size=28, color='#0284c7'
+            ).encode(
+                y=alt.Y('boat_type:N', title=None, sort=vessel_order),
+                x=alt.X('CPUE:Q', title='CPUE [kg / fisher / hour]'),
+                tooltip=[
+                    alt.Tooltip('boat_type:N', title='Vessel Type'),
+                    alt.Tooltip('median(CPUE):Q', title='Median CPUE', format='.2f'),
+                    alt.Tooltip('q1(CPUE):Q', title='25th Percentile', format='.2f'),
+                    alt.Tooltip('q3(CPUE):Q', title='75th Percentile', format='.2f')
+                ]
+            ).properties(height=300)
+            st.altair_chart(fig_cpue_box, width='stretch')
 
 st.sidebar.markdown("---")
 st.sidebar.info(

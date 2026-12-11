@@ -16,6 +16,59 @@ def read_data(filename):
     return df
 
 
+def parse_kobo_dates(df):
+    """Coalesce multiple Kobo date fields and parse ISO8601 + day-first formats reliably."""
+    date_candidates = [c for c in ['today', 'date', 'start', '_submission_time', 'end'] if c in df.columns]
+    if not date_candidates:
+        return pd.Series(pd.NaT, index=df.index)
+
+    parsed = pd.Series(pd.NaT, index=df.index, dtype='datetime64[ns]')
+    for col in date_candidates:
+        missing = parsed.isna()
+        if not missing.any():
+            break
+        raw = df.loc[missing, col].astype(str).str.strip().replace({'': np.nan, 'nan': np.nan, 'None': np.nan})
+        iso_dt = pd.to_datetime(raw, format='ISO8601', errors='coerce', utc=True).dt.tz_localize(None)
+        still_missing = iso_dt.isna() & raw.notna()
+        if still_missing.any():
+            fallback_dt = pd.to_datetime(raw[still_missing], dayfirst=True, errors='coerce')
+            iso_dt.loc[still_missing] = fallback_dt
+        parsed.loc[missing] = iso_dt
+
+    return parsed
+
+
+def coalesce_columns(df, candidates):
+    """Combine primary and legacy Kobo column names into a single series."""
+    present = [c for c in candidates if c in df.columns]
+    if not present:
+        return pd.Series(np.nan, index=df.index, dtype='object')
+    out = df[present[0]].copy()
+    for col in present[1:]:
+        out = out.fillna(df[col])
+    return out
+
+
+def get_default_active_locations(df, col_name, dt_col='datetime', recency_days=180, min_median_ratio=0.15):
+    """Select sites/markets with recent data and substantial sample sizes relative to other locations."""
+    if col_name not in df.columns or df[col_name].dropna().empty:
+        return []
+    max_dt = df[dt_col].max()
+    recent_cutoff = max_dt - pd.Timedelta(days=recency_days)
+
+    stats = df.dropna(subset=[col_name]).groupby(col_name).agg(
+        total_records=(dt_col, 'count'),
+        last_record=(dt_col, 'max')
+    )
+    median_records = stats['total_records'].median()
+    active = stats[
+        (stats['last_record'] >= recent_cutoff) &
+        (stats['total_records'] >= median_records * min_median_ratio)
+    ].index.tolist()
+
+    return sorted(active) if active else sorted(stats.index.tolist())
+
+
 df = read_data('kobo_data/SHARK_kobo_data.csv')
 
 # --- Sidebar Filters ---
@@ -28,9 +81,14 @@ if df.empty:
 if 'Scientific_name' in df.columns:
     df = pd.merge(df, DF_IUCN, on='Scientific_name', how='left')
 
-df['datetime'] = pd.to_datetime(df['today'], format='mixed', errors='coerce')
-df = df.dropna(subset=['datetime'])
+raw_row_count = len(df)
+df['datetime'] = parse_kobo_dates(df)
+df = df.dropna(subset=['datetime']).copy()
 df['date'] = df['datetime'].dt.date
+
+# Normalize location columns across form versions
+df['site_clean'] = coalesce_columns(df, ['landing_site', 'site', 'landing_site_name', 'location'])
+df['market_clean'] = coalesce_columns(df, ['market', 'market_name'])
 
 time_agg = st.sidebar.selectbox(
     "Select Time Aggregation:",
@@ -53,20 +111,24 @@ date_range = st.sidebar.date_input(
 
 start_date, end_date = date_range if len(date_range) == 2 else (min_date, max_date)
 
-all_markets = sorted(df['market'].dropna().unique()) if 'market' in df.columns else []
+all_markets = sorted(df['market_clean'].dropna().unique())
+default_markets = get_default_active_locations(df, 'market_clean', dt_col='datetime')
 selected_markets = st.sidebar.multiselect(
     "Select Market(s):",
     options=all_markets,
-    default=all_markets,
-    key='shark_market_filter'
+    default=default_markets,
+    key='shark_market_filter',
+    help="Defaults to markets with ongoing data collection in the past 6 months and substantial record counts."
 )
 
-all_sites = sorted(df['landing_site'].dropna().unique()) if 'landing_site' in df.columns else []
+all_sites = sorted(df['site_clean'].dropna().unique())
+default_sites = get_default_active_locations(df, 'site_clean', dt_col='datetime')
 selected_sites = st.sidebar.multiselect(
     "Select Landing Site(s):",
     options=all_sites,
-    default=all_sites,
-    key='shark_site_filter'
+    default=default_sites,
+    key='shark_site_filter',
+    help="Defaults to landing sites with ongoing data collection in the past 6 months and substantial record counts."
 )
 
 all_groups = ['Ray', 'Shark']
@@ -82,17 +144,33 @@ taxon_col = 'Shark_or_Ray' if 'Shark_or_Ray' in df.columns else ('type' if 'type
 
 mask = (df['date'] >= start_date) & (df['date'] <= end_date)
 if taxon_col:
-    mask &= df[taxon_col].isin(selected_groups)
+    # Preserve rows where Shark_or_Ray is unmapped if both Ray and Shark are selected
+    if set(selected_groups) == set(all_groups):
+        mask &= df[taxon_col].isin(selected_groups) | df[taxon_col].isna()
+    else:
+        mask &= df[taxon_col].isin(selected_groups)
 
-loc_mask = pd.Series(False, index=df.index)
-if 'landing_site' in df.columns and selected_sites:
-    loc_mask |= df['landing_site'].isin(selected_sites)
-if 'market' in df.columns and selected_markets:
-    loc_mask |= df['market'].isin(selected_markets)
-if ('landing_site' in df.columns and selected_sites) or ('market' in df.columns and selected_markets):
+# Match selected landing sites or markets; also keep records with blank location if all defaults are active
+has_site_filter = len(all_sites) > 0
+has_market_filter = len(all_markets) > 0
+
+if has_site_filter or has_market_filter:
+    loc_mask = pd.Series(False, index=df.index)
+    if selected_sites:
+        loc_mask |= df['site_clean'].isin(selected_sites)
+    if selected_markets:
+        loc_mask |= df['market_clean'].isin(selected_markets)
+    # Include rows where both site and market are NaN when user hasn't cleared all locations
+    if selected_sites or selected_markets:
+        loc_mask |= (df['site_clean'].isna() & df['market_clean'].isna())
     mask &= loc_mask
 
 filtered_df = df[mask].copy()
+filtered_df['display_location'] = (
+    filtered_df['site_clean']
+    .fillna(filtered_df['market_clean'])
+    .fillna('Unspecified Location')
+)
 
 # --- Header ---
 st.markdown("""
@@ -115,9 +193,10 @@ st.markdown("""
     <h2 class="h2-custom">Landings of Sharks and Rays</h2>
 """, unsafe_allow_html=True)
 
+active_labels = selected_sites + selected_markets
 st.markdown(
     f"Visualizing data from **{start_date.strftime('%Y-%m-%d')}** to **{end_date.strftime('%Y-%m-%d')}** "
-    f"for sites: **{', '.join(selected_sites) if selected_sites else 'None'}**."
+    f"for locations: **{', '.join(active_labels) if active_labels else 'None'}**."
 )
 st.markdown("---")
 
@@ -153,8 +232,7 @@ st.caption(
     "records logged at each location."
 )
 
-loc_col = 'landing_site' if 'landing_site' in filtered_df.columns else 'market'
-if {'_gps_latitude', '_gps_longitude', loc_col}.issubset(filtered_df.columns):
+if {'_gps_latitude', '_gps_longitude'}.issubset(filtered_df.columns):
     gps_df = filtered_df.copy()
     gps_df['_gps_latitude'] = pd.to_numeric(gps_df['_gps_latitude'], errors='coerce')
     gps_df['_gps_longitude'] = pd.to_numeric(gps_df['_gps_longitude'], errors='coerce')
@@ -164,8 +242,8 @@ if {'_gps_latitude', '_gps_longitude', loc_col}.issubset(filtered_df.columns):
         ~((gps_df['_gps_latitude'].abs() < 0.01) & (gps_df['_gps_longitude'].abs() < 0.01))
     ]
 
-    med_coords = valid_gps.groupby(loc_col)[['_gps_latitude', '_gps_longitude']].median().dropna()
-    total_counts = filtered_df.groupby(loc_col).size().rename('count')
+    med_coords = valid_gps.groupby('display_location')[['_gps_latitude', '_gps_longitude']].median().dropna()
+    total_counts = filtered_df.groupby('display_location').size().rename('count')
     coords = med_coords.join(total_counts).rename(
         columns={'_gps_latitude': 'lat', '_gps_longitude': 'lon'}
     ).reset_index()
@@ -175,7 +253,7 @@ if {'_gps_latitude', '_gps_longitude', loc_col}.issubset(filtered_df.columns):
             'ScatterplotLayer',
             data=coords,
             get_position='[lon, lat]',
-            get_radius='count / 10',
+            get_radius='count / 50',
             radius_units=String('pixels'),
             get_fill_color=[234, 88, 12, 175],
             get_line_color=[255, 255, 255, 220],
@@ -188,7 +266,7 @@ if {'_gps_latitude', '_gps_longitude', loc_col}.issubset(filtered_df.columns):
             "TextLayer",
             data=coords,
             get_position='[lon, lat]',
-            get_text=loc_col,
+            get_text='display_location',
             get_size=13,
             get_color=[20, 20, 20, 230],
             get_alignment_baseline=String('bottom'),
@@ -205,14 +283,14 @@ if {'_gps_latitude', '_gps_longitude', loc_col}.issubset(filtered_df.columns):
                 pitch=0,
             ),
             tooltip={
-                "html": f"<h4>{{{loc_col}}}</h4><p>Records: <b>{{count}}</b></p>"
+                "html": "<h4>{display_location}</h4><p>Records: <b>{count}</b></p>"
             }
         ))
     else:
         st.info("No valid GPS coordinates available for the selected filters.")
 
 # --- Sampling Effort Over Time ---
-active_locs = sorted(filtered_df[loc_col].dropna().unique().tolist())
+active_locs = sorted(filtered_df['display_location'].dropna().unique().tolist())
 loc_color_scale = alt.Scale(domain=active_locs, scheme='tableau10')
 
 with st.container(border=True):
@@ -222,18 +300,18 @@ with st.container(border=True):
         "aggregated by the selected time step."
     )
     effort_time = (
-        filtered_df.groupby([loc_col, pd.Grouper(key='datetime', freq=freq)])['_uuid']
-        .count()
-        .reset_index()
-        .rename(columns={'datetime': 'period', '_uuid': 'records'})
+        filtered_df.groupby(['display_location', pd.Grouper(key='datetime', freq=freq)])
+        .size()
+        .reset_index(name='records')
+        .rename(columns={'datetime': 'period'})
     )
     fig_effort = alt.Chart(effort_time).mark_bar().encode(
         x=alt.X('period:T', title=f'Date ({time_agg})'),
         y=alt.Y('records:Q', title='Number of Records', stack='zero'),
-        color=alt.Color(f'{loc_col}:N', title='Location', scale=loc_color_scale),
+        color=alt.Color('display_location:N', title='Location', scale=loc_color_scale),
         tooltip=[
             alt.Tooltip('period:T', title='Period', format='%Y-%m-%d'),
-            alt.Tooltip(f'{loc_col}:N', title='Location'),
+            alt.Tooltip('display_location:N', title='Location'),
             alt.Tooltip('records:Q', title='Records', format=',')
         ]
     ).properties(height=280)
@@ -357,10 +435,9 @@ with col_viz1:
         )
         sp_counts = (
             filtered_df.dropna(subset=['Scientific_name'])
-            .groupby(['Scientific_name', 'Red_List_Status'], dropna=False)['_uuid']
-            .count()
-            .reset_index()
-            .rename(columns={'_uuid': 'records'})
+            .groupby(['Scientific_name', 'Red_List_Status'], dropna=False)
+            .size()
+            .reset_index(name='records')
         )
         sp_counts['Red_List_Status'] = sp_counts['Red_List_Status'].fillna('NE')
         top_sp = sp_counts.sort_values('records', ascending=False).head(12)
@@ -570,6 +647,7 @@ with col_viz2:
 
 st.sidebar.markdown("---")
 st.sidebar.info(
+    f"Loaded {len(df):,} of {raw_row_count:,} records with valid dates. "
     "Data collected with KoboToolbox at landing sites in Tanzania and updated every 10 days. "
     "Raw data can be found at https://zenodo.org/records/15229813"
 )
