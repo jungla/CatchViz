@@ -1389,3 +1389,329 @@ def fishualize(
         fontweight="bold",
     )
     return ax
+
+
+# ---------------------------------------------------------------------------
+# Fish Silhouettes (via simonjbrandl/fishape, matching R's fishapes/add_fishape)
+# ---------------------------------------------------------------------------
+import base64
+import io
+import json
+import re
+import urllib.request
+from PIL import Image
+
+FISHAPE_TREE_URL = "https://api.github.com/repos/simonjbrandl/fishape/git/trees/master?recursive=1"
+FISHAPE_RAW_BASE = "https://raw.githubusercontent.com/simonjbrandl/fishape/master/shapes/"
+
+# Fallback taxonomic family mapping for palettes in FISH_COLORS so every species
+# resolves to either its exact silhouette or a confamilial silhouette in simonjbrandl/fishape.
+SPECIES_TO_FAMILY: Dict[str, str] = {
+    "Acanthisthius_brasilianus": "Serranidae",
+    "Acanthostracion_polygonius": "Ostraciidae",
+    "Acanthostracion_polygonius_y": "Ostraciidae",
+    "Acanthurus_chirurgus": "Acanthuridae",
+    "Acanthurus_coeruleus": "Acanthuridae",
+    "Acanthurus_leucosternon": "Acanthuridae",
+    "Acanthurus_olivaceus": "Acanthuridae",
+    "Acanthurus_sohal": "Acanthuridae",
+    "Acanthurus_triostegus": "Acanthuridae",
+    "Alosa_fallax": "Clupeidae",
+    "Aluterus_scriptus": "Monacanthidae",
+    "Anchoviella_lepidentostole": "Engraulidae",
+    "Anisotremus_virginicus": "Haemulidae",
+    "Antennarius_commerson": "Antennariidae",
+    "Antennarius_multiocellatus": "Antennariidae",
+    "Atherinella_brasiliensis": "Atherinopsidae",
+    "Aulostomus_chinensis": "Aulostomidae",
+    "Balistapus_undulatus": "Balistidae",
+    "Balistes_vetula": "Balistidae",
+    "Balistoides_conspicillum": "Balistidae",
+    "Barbus_barbus": "Cyprinidae",
+    "Bodianus_pulchellus": "Labridae",
+    "Bodianus_rufus": "Labridae",
+    "Bryaninops_natans": "Gobiidae",
+    "Callanthias_australis": "Callanthiidae",
+    "Cantherhines_macrocerus": "Monacanthidae",
+    "Centropyge_loricula": "Pomacanthidae",
+    "Cephalopholis_argus": "Serranidae",
+    "Cephalopholis_fulva": "Serranidae",
+    "Cetengraulis_edentulus": "Engraulidae",
+    "Chaetodon_ephippium": "Chaetodontidae",
+    "Chaetodon_larvatus": "Chaetodontidae",
+    "Chaetodon_pelewensis": "Chaetodontidae",
+    "Chaetodon_sedentarius": "Chaetodontidae",
+    "Chaetodontoplus_conspicillatus": "Pomacanthidae",
+    "Chlorurus_microrhinos": "Scaridae",
+    "Chlorurus_spilurus": "Scaridae",
+    "Chormis_multilineata": "Pomacentridae",
+    "Chromis_vanderbilti": "Pomacentridae",
+    "Cirrhilabrus_solorensis": "Labridae",
+    "Cirrhilabrus_tonozukai": "Labridae",
+    "Clepticus_brasiliensis": "Labridae",
+    "Clepticus_parrae": "Labridae",
+    "Coris_gaimard": "Labridae",
+    "Coryphaena_hippurus": "Coryphaenidae",
+    "Ctenochaetus_strigosus": "Acanthuridae",
+    "Dermatolepis_inermis": "Serranidae",
+    "Elacatinus_figaro": "Gobiidae",
+    "Elagatis_bipinnulata": "Carangidae",
+    "Epibulus_insidiator": "Labridae",
+    "Epinephelus_fasciatus": "Serranidae",
+    "Epinephelus_lanceolatus": "Serranidae",
+    "Epinephelus_marginatus": "Serranidae",
+    "Epinephelus_striatus": "Serranidae",
+    "Esox_lucius": "Esocidae",
+    "Etheostoma_barrenense": "Percidae",
+    "Etheostoma_spectabile": "Percidae",
+    "Exallias_brevis": "Blenniidae",
+    "Forcipiger_longirostris": "Chaetodontidae",
+    "Gadus_morhua": "Gadidae",
+    "Ginglymostoma_cirratum": "Ginglymostomatidae",
+    "Gomphosus_varius": "Labridae",
+    "Gramma_brasiliensis": "Grammatidae",
+    "Gramma_loreto": "Grammatidae",
+    "Gymnothorax_funebris": "Muraenidae",
+    "Haemulon_squamipinna": "Haemulidae",
+    "Halichoeres_bivittatus": "Labridae",
+    "Halichoeres_brasiliensis": "Labridae",
+    "Halichoeres_dimidiatus": "Labridae",
+    "Halichoeres_garnoti": "Labridae",
+    "Halichoeres_radiatus": "Labridae",
+    "Hamulon_plumieri": "Haemulidae",
+    "Harengula_jaguana": "Clupeidae",
+    "Hemitaurichthys_polylepis": "Chaetodontidae",
+    "Heretopriacanthus_cruentatus": "Priacanthidae",
+    "Hexagrammos_lagocephalus": "Hexagrammidae",
+    "Hippocampus_reidi": "Syngnathidae",
+    "Histiophryne_psychedelica": "Antennariidae",
+    "Holacanthus_ciliaris": "Pomacanthidae",
+    "Holocentrus_adscensionis": "Holocentridae",
+    "Hypleurochilus_fissicornis": "Blenniidae",
+    "Hypoplectrus_puella": "Serranidae",
+    "Hypsoblennius_invemar": "Blenniidae",
+    "Hypsypops_rubicundus": "Pomacentridae",
+    "Koumansetta_rainfordi": "Gobiidae",
+    "Labrisomus_cricota": "Labrisomidae",
+    "Labrisomus_nuchipinnis": "Labrisomidae",
+    "Lampris_guttatus": "Lampridae",
+    "Lepomis_megalotis": "Centrarchidae",
+    "Lile_piquitinga": "Clupeidae",
+    "Lutjanus_jocu": "Lutjanidae",
+    "Lutjanus_sebae": "Lutjanidae",
+    "Lycengraulis_grossidens": "Engraulidae",
+    "Melichthys_vidua": "Balistidae",
+    "Micropterus_punctulatus": "Centrarchidae",
+    "Minilabrus_striatus": "Labridae",
+    "Mugil_liza": "Mugilidae",
+    "Mycteroperca_bonaci": "Serranidae",
+    "Myrichthys_ocellatus": "Ophichthidae",
+    "Naso_lituratus": "Acanthuridae",
+    "Nemateleotris_magnifica": "Gobiidae",
+    "Neogobius_melanostomus": "Gobiidae",
+    "Odonus_niger": "Balistidae",
+    "Oncorhynchus_gorbuscha": "Salmonidae",
+    "Oncorhynchus_keta": "Salmonidae",
+    "Oncorhynchus_kisutch": "Salmonidae",
+    "Oncorhynchus_mykiss": "Salmonidae",
+    "Oncorhynchus_nerka": "Salmonidae",
+    "Oncorhynchus_tshawytscha": "Salmonidae",
+    "Opisthonema_oglinum": "Clupeidae",
+    "Ostorhinchus_angustatus": "Apogonidae",
+    "Ostracion_cubicus": "Ostraciidae",
+    "Ostracion_whitleyi": "Ostraciidae",
+    "Oxymonacanthus_longirostris": "Monacanthidae",
+    "Parablennius_marmoreus": "Blenniidae",
+    "Parablennius_pilicornis": "Blenniidae",
+    "Paracanthurus_hepatus": "Acanthuridae",
+    "Paralabrax_clathratus": "Serranidae",
+    "Paranthias_furcifer": "Serranidae",
+    "Pareiorhaphis_garbei": "Loricariidae",
+    "Parupeneus_insularis": "Mullidae",
+    "Petromyzon_marinus": "Petromyzontidae",
+    "Phractocephalus_hemioliopterus": "Pimelodidae",
+    "Pleuronectes_platessa": "Pleuronectidae",
+    "Pomacanthus_imperator": "Pomacanthidae",
+    "Pomacanthus_paru": "Pomacanthidae",
+    "Pomacanthus_xanthometopon": "Pomacanthidae",
+    "Prionace_glauca": "Carcharhinidae",
+    "Prognathodes_brasiliensis": "Chaetodontidae",
+    "Prognathodes_guyanensis": "Chaetodontidae",
+    "Pronotogrammus_martinicensis": "Serranidae",
+    "Pseudocheilinus_tetrataenia": "Labridae",
+    "Pseudochromis_aldabraensis": "Pseudochromidae",
+    "Pseudupeneus_maculatus": "Mullidae",
+    "Pterois_volitans": "Scorpaenidae",
+    "Rhinecanthus_aculeatus": "Balistidae",
+    "Rhinecanthus_assasi": "Balistidae",
+    "Salmo_salar": "Salmonidae",
+    "Salmo_trutta": "Salmonidae",
+    "Salvelinus_fontinalis": "Salmonidae",
+    "Sander_lucioperca": "Percidae",
+    "Sardinella_brasiliensis": "Clupeidae",
+    "Sargocentron_bullisi": "Holocentridae",
+    "Scarus_ghobban": "Scaridae",
+    "Scarus_globiceps": "Scaridae",
+    "Scarus_hoefleri": "Scaridae",
+    "Scarus_quoyi": "Scaridae",
+    "Scarus_tricolor": "Scaridae",
+    "Scarus_zelindae": "Scaridae",
+    "Semicossyphus_pulcher": "Labridae",
+    "Serranus_baldwini": "Serranidae",
+    "Serranus_scriba": "Serranidae",
+    "Sparisoma_frondosum_m": "Scaridae",
+    "Sparisoma_tuyupiranga_f": "Scaridae",
+    "Sparisoma_tuyupiranga_m": "Scaridae",
+    "Sparisoma_viride": "Scaridae",
+    "Stegastes_nigricans": "Pomacentridae",
+    "Stegastes_partitus": "Pomacentridae",
+    "Stegastes_variabilis": "Pomacentridae",
+    "Stethojulis_bandanensis": "Labridae",
+    "Synchiropus_splendidus": "Callionymidae",
+    "Taeniura_lymma": "Dasyatidae",
+    "Thalassoma_bifasciatum": "Labridae",
+    "Thalassoma_hardwicke": "Labridae",
+    "Thalassoma_noronhanum": "Labridae",
+    "Thalassoma_pavo": "Labridae",
+    "Thunnus_obesus": "Scombridae",
+    "Trimma_lantana": "Gobiidae",
+    "Valenciennea_strigata": "Gobiidae",
+    "Variola_louti": "Serranidae",
+    "Xyrichthys_novacula": "Labridae",
+    "Zanclus_cornutus": "Zanclidae",
+    "Zapteryx_brevirostris": "Trygonorrhinidae",
+    "Zebrasoma_velifer": "Acanthuridae",
+    "Zebrasoma_xanthurum": "Acanthuridae",
+}
+
+# Broad fallback families if a specific family has no shape in simonjbrandl/fishape
+FAMILY_FALLBACKS: Dict[str, List[str]] = {
+    "Ginglymostomatidae": ["Carcharhinidae", "Triakidae", "Sphyrnidae"],
+    "Trygonorrhinidae": ["Dasyatidae", "Rhinobatidae", "Myliobatidae", "Rajidae"],
+    "Dasyatidae": ["Myliobatidae", "Urolophidae", "Rajidae"],
+    "Scaridae": ["Labridae"],
+    "Monacanthidae": ["Balistidae"],
+    "Callionymidae": ["Gobiidae", "Blenniidae"],
+    "Labrisomidae": ["Blenniidae"],
+}
+
+_FISHAPE_CACHE: Optional[List[Dict[str, str]]] = None
+
+
+def fishapes(timeout: float = 6.0) -> List[Dict[str, str]]:
+    """
+    Fetch available fish silhouettes from simonjbrandl/fishape on GitHub
+    (equivalent to R's `fishapes()`).
+    Returns a list of dicts: [{"family": ..., "option": ..., "filename": ...}, ...].
+    """
+    global _FISHAPE_CACHE
+    if _FISHAPE_CACHE is not None:
+        return _FISHAPE_CACHE
+
+    try:
+        req = urllib.request.Request(
+            FISHAPE_TREE_URL,
+            headers={"User-Agent": "fishualize-python"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+
+        shapes = []
+        for item in payload.get("tree", []):
+            path = item.get("path", "")
+            if path.startswith("shapes/") and path.endswith(".png"):
+                fname = path.split("/", 1)[1]
+                stem = fname[:-4]
+                if "_" in stem:
+                    family, sp_dot = stem.split("_", 1)
+                    option = sp_dot.replace(".", "_")
+                    shapes.append({
+                        "family": family,
+                        "option": option,
+                        "filename": fname,
+                    })
+        if shapes:
+            _FISHAPE_CACHE = shapes
+            return shapes
+    except Exception:
+        pass
+
+    return []
+
+
+def resolve_fishape_filename(species_option: str) -> Optional[str]:
+    """
+    Find the best matching silhouette PNG filename in simonjbrandl/fishape for a
+    given palette species name (exact species match -> same family -> related family).
+    """
+    shapes = fishapes()
+    if not shapes:
+        return None
+
+    # Strip trailing sex/variant tags like _m, _f, _y
+    clean_sp = re.sub(r"_(m|f|y)$", "", species_option)
+
+    # 1. Exact species match
+    for s in shapes:
+        if s["option"].lower() == clean_sp.lower():
+            return s["filename"]
+
+    # 2. Same taxonomic family match
+    fam = SPECIES_TO_FAMILY.get(species_option) or SPECIES_TO_FAMILY.get(clean_sp)
+    if fam:
+        for s in shapes:
+            if s["family"].lower() == fam.lower():
+                return s["filename"]
+        # 3. Related family fallback
+        for alt_fam in FAMILY_FALLBACKS.get(fam, []):
+            for s in shapes:
+                if s["family"].lower() == alt_fam.lower():
+                    return s["filename"]
+
+    return shapes[0]["filename"]
+
+
+def get_fishape_data_uri(
+    option: str = "Scarus_quoyi",
+    fill: str = "#1e293b",
+    alpha: float = 0.9,
+    timeout: float = 6.0,
+) -> Optional[str]:
+    """
+    Download the fish silhouette PNG for `option` from simonjbrandl/fishape,
+    recolor its opaque pixels to `fill` with opacity `alpha`, and return a
+    Base64 PNG data URI ready for HTML `<img>` tags in Streamlit.
+    """
+    fname = resolve_fishape_filename(option)
+    if not fname:
+        return None
+
+    url = FISHAPE_RAW_BASE + fname
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "fishualize-python"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_bytes = resp.read()
+
+        img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
+        arr = np.array(img, dtype=np.uint8)
+
+        # Preserve original alpha channel (anti-aliased edges) and tint RGB to `fill`
+        r_f, g_f, b_f, _ = to_rgba(fill)
+        mask = arr[:, :, 3] > 0
+        arr[mask, 0] = int(round(r_f * 255))
+        arr[mask, 1] = int(round(g_f * 255))
+        arr[mask, 2] = int(round(b_f * 255))
+        arr[:, :, 3] = (arr[:, :, 3].astype(np.float32) * float(alpha)).astype(np.uint8)
+
+        # Crop transparent margins so the silhouette sits cleanly inline as an icon
+        ys, xs = np.where(arr[:, :, 3] > 0)
+        if len(xs) > 0 and len(ys) > 0:
+            arr = arr[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+
+        out_img = Image.fromarray(arr, mode="RGBA")
+        buf = io.BytesIO()
+        out_img.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/png;base64,{b64}"
+    except Exception:
+        return None

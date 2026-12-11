@@ -7,7 +7,7 @@ from datetime import date
 import pydeck as pdk
 from pydeck.types import String
 
-from fishualize import fish, fish_palettes
+from fishualize import fish, fish_palettes, get_fishape_data_uri
 
 st.set_page_config(page_title="Bony Fishes Landings Dashboard", layout="wide")
 
@@ -515,4 +515,37 @@ st.sidebar.caption(f"🎨 Active palette: *{ACTIVE_PALETTE_NAME.replace('_', ' '
 st.sidebar.info(
     "Data collected with KoboToolbox at landing sites in Tanzania and updated every 10 days. "
     "Raw data can be found at https://zenodo.org/records/15229813"
+)
+
+# --- Footer: fishualize Attribution & Active Species Silhouette ---
+@st.cache_data(show_spinner=False, ttl=86400)
+def load_silhouette_uri(species_name: str, fill_hex: str):
+    return get_fishape_data_uri(option=species_name, fill=fill_hex, alpha=0.92)
+
+
+silhouette_uri = load_silhouette_uri(ACTIVE_PALETTE_NAME, PRIMARY_COLOR)
+species_display = ACTIVE_PALETTE_NAME.replace("_", " ")
+icon_html = (
+    f'<img src="{silhouette_uri}" alt="{species_display} silhouette" '
+    f'style="height: 24px; width: auto; vertical-align: middle;" />'
+    if silhouette_uri
+    else ""
+)
+
+st.markdown("---")
+st.markdown(
+    f"""
+    <div style="display: flex; align-items: center; justify-content: center; gap: 8px;
+                padding: 6px 0 14px 0; color: #475569; font-size: 0.88rem;">
+        {icon_html}
+        <span>
+            Colormap <em>{species_display}</em> &middot;
+            <a href="https://github.com/nschiett/fishualize" target="_blank"
+               style="color: {PRIMARY_COLOR}; font-weight: 600; text-decoration: none;">
+                fishualize
+            </a>
+        </span>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
