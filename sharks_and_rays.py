@@ -1,3 +1,4 @@
+import random
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -5,9 +6,34 @@ import altair as alt
 import pydeck as pdk
 from pydeck.types import String
 
+from fishualize import fish, fish_palettes
 from poster_generator_lang import DF_IUCN, IUCN_PALETTE, clean_label
 
 st.set_page_config(page_title="Sharks & Rays Landings Dashboard", layout="wide")
+
+# --- Elasmobranch (Shark & Ray) Palette Selection ---
+ELASMOBRANCH_PALETTES = [
+    "Ginglymostoma_cirratum",  # Nurse shark
+    "Prionace_glauca",         # Blue shark
+    "Taeniura_lymma",          # Bluespotted ribbontail ray
+    "Zapteryx_brevirostris",   # Lesser guitarfish
+]
+available_elasmobranchs = [sp for sp in ELASMOBRANCH_PALETTES if sp in fish_palettes()]
+
+# Pick a random shark/ray colormap once per browser session (changes on every page load/reload)
+if "shark_ray_palette" not in st.session_state:
+    st.session_state["shark_ray_palette"] = random.choice(available_elasmobranchs)
+
+ACTIVE_PALETTE_NAME = st.session_state["shark_ray_palette"]
+ACTIVE_COLORS = fish(n=7, option=ACTIVE_PALETTE_NAME)
+SHARK_COLOR = ACTIVE_COLORS[0]
+RAY_COLOR = ACTIVE_COLORS[3]
+ACCENT_COLOR = ACTIVE_COLORS[5]
+
+
+def hex_to_rgba(hex_color: str, alpha: int = 180) -> list[int]:
+    h = hex_color.lstrip("#")
+    return [int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), alpha]
 
 
 @st.cache_data
@@ -268,7 +294,7 @@ if {'_gps_latitude', '_gps_longitude'}.issubset(filtered_df.columns):
             get_position='[lon, lat]',
             get_radius='count / 50',
             radius_units=String('pixels'),
-            get_fill_color=[234, 88, 12, 175],
+            get_fill_color=hex_to_rgba(ACCENT_COLOR, 185),
             get_line_color=[255, 255, 255, 220],
             stroked=True,
             line_width_min_pixels=1,
@@ -304,7 +330,8 @@ if {'_gps_latitude', '_gps_longitude'}.issubset(filtered_df.columns):
 
 # --- Sampling Effort Over Time ---
 active_locs = sorted(filtered_df['display_location'].dropna().unique().tolist())
-loc_color_scale = alt.Scale(domain=active_locs, scheme='tableau10')
+loc_palette = fish(n=max(len(active_locs), 2), option=ACTIVE_PALETTE_NAME)[:len(active_locs)]
+loc_color_scale = alt.Scale(domain=active_locs, range=loc_palette)
 
 with st.container(border=True):
     st.subheader('Sampling Effort')
@@ -465,20 +492,20 @@ with row2_col1:
 
             base_x = alt.X('bin_center:Q', title='Maturity Ratio (Body Size / Lm)', scale=alt.Scale(domain=[0, 2.5]))
 
-            shark_bars = alt.Chart(hist_df).mark_bar(color='#0284c7', opacity=0.85, width=7).encode(
+            shark_bars = alt.Chart(hist_df).mark_bar(color=SHARK_COLOR, opacity=0.88, width=7).encode(
                 x=base_x,
                 xOffset=alt.value(-3.5),
-                y=alt.Y('Sharks:Q', title='Sharks (Individuals)', axis=alt.Axis(titleColor='#0284c7', labelColor='#0284c7')),
+                y=alt.Y('Sharks:Q', title='Sharks (Individuals)', axis=alt.Axis(titleColor=SHARK_COLOR, labelColor=SHARK_COLOR)),
                 tooltip=[
                     alt.Tooltip('bin_range:N', title='Size / Lm Bin'),
                     alt.Tooltip('Sharks:Q', title='Sharks Count', format=',')
                 ]
             )
 
-            ray_bars = alt.Chart(hist_df).mark_bar(color='#0d9488', opacity=0.85, width=7).encode(
+            ray_bars = alt.Chart(hist_df).mark_bar(color=RAY_COLOR, opacity=0.88, width=7).encode(
                 x=base_x,
                 xOffset=alt.value(3.5),
-                y=alt.Y('Rays:Q', title='Rays (Individuals)', axis=alt.Axis(titleColor='#0d9488', labelColor='#0d9488')),
+                y=alt.Y('Rays:Q', title='Rays (Individuals)', axis=alt.Axis(titleColor=RAY_COLOR, labelColor=RAY_COLOR)),
                 tooltip=[
                     alt.Tooltip('bin_range:N', title='Size / Lm Bin'),
                     alt.Tooltip('Rays:Q', title='Rays Count', format=',')
@@ -515,7 +542,7 @@ with row2_col2:
             st.info("Insufficient male/female paired records to compute species sex ratios.")
         else:
             fig_sex_ratio = alt.Chart(sex_ratio).mark_bar(
-                color='#ec4899', stroke='white', strokeWidth=1
+                color=ACCENT_COLOR, stroke='white', strokeWidth=1
             ).encode(
                 x=alt.X('ratio:Q', title='Sex Ratio (Female / Male)', bin=alt.Bin(extent=[0, 3], step=0.2)),
                 y=alt.Y('count():Q', title='Number of Species'),
@@ -562,7 +589,7 @@ with row3_col1:
             gear_order = (
                 gear_df[['gear', 'total']].drop_duplicates().sort_values('total', ascending=False)['gear'].tolist()
             )
-            taxon_scale = alt.Scale(domain=['Shark', 'Ray'], range=['#0284c7', '#0d9488'])
+            taxon_scale = alt.Scale(domain=['Shark', 'Ray'], range=[SHARK_COLOR, RAY_COLOR])
 
             fig_gear = alt.Chart(gear_df).mark_bar().encode(
                 y=alt.Y('gear:N', title=None, sort=gear_order),
@@ -606,8 +633,8 @@ with row3_col2:
             total_t = int(targeted_counts['count'].sum())
             targeted_counts['pct'] = (targeted_counts['count'] / total_t * 100).round(1)
 
-            palette_map = {'Targeted': '#f59e0b', 'Bycatch': '#0284c7'}
-            fallback_colors = ['#64748b', '#94a3b8', '#cbd5e1']
+            palette_map = {'Targeted': ACCENT_COLOR, 'Bycatch': SHARK_COLOR}
+            fallback_colors = [RAY_COLOR, ACTIVE_COLORS[2], ACTIVE_COLORS[4]]
             domain = targeted_counts['label'].tolist()
             range_colors = [
                 palette_map.get(lbl, fallback_colors[i % len(fallback_colors)])
@@ -639,6 +666,7 @@ with row3_col2:
             st.info("No targeted/bycatch records available.")
 
 st.sidebar.markdown("---")
+st.sidebar.caption(f"🎨 Active palette: *{ACTIVE_PALETTE_NAME.replace('_', ' ')}*")
 st.sidebar.info(
     f"Loaded {len(df):,} of {raw_row_count:,} records with valid dates. "
     "Data collected with KoboToolbox at landing sites in Tanzania and updated every 10 days. "

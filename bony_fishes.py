@@ -1,3 +1,4 @@
+import random
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -6,7 +7,34 @@ from datetime import date
 import pydeck as pdk
 from pydeck.types import String
 
+from fishualize import fish, fish_palettes
+
 st.set_page_config(page_title="Bony Fishes Landings Dashboard", layout="wide")
+
+# --- Bony Fish (Osteichthyes / Actinopterygii) Palette Selection ---
+NON_BONY_PALETTES = {
+    "Ginglymostoma_cirratum",  # Nurse shark
+    "Prionace_glauca",         # Blue shark
+    "Taeniura_lymma",          # Bluespotted ribbontail ray
+    "Zapteryx_brevirostris",   # Lesser guitarfish
+    "Petromyzon_marinus",      # Sea lamprey (jawless fish)
+}
+BONY_FISH_PALETTES = [sp for sp in fish_palettes() if sp not in NON_BONY_PALETTES]
+
+# Pick a random bony fish colormap once per browser session (changes on every page load/reload)
+if "bony_fish_palette" not in st.session_state:
+    st.session_state["bony_fish_palette"] = random.choice(BONY_FISH_PALETTES)
+
+ACTIVE_PALETTE_NAME = st.session_state["bony_fish_palette"]
+ACTIVE_COLORS = fish(n=7, option=ACTIVE_PALETTE_NAME)
+PRIMARY_COLOR = ACTIVE_COLORS[1]
+SECONDARY_COLOR = ACTIVE_COLORS[3]
+ACCENT_COLOR = ACTIVE_COLORS[5]
+
+
+def hex_to_rgba(hex_color: str, alpha: int = 180) -> list[int]:
+    h = hex_color.lstrip("#")
+    return [int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), alpha]
 
 
 @st.cache_data
@@ -145,7 +173,8 @@ st.markdown("---")
 
 # Consistent site color scale across all charts
 active_sites = sorted(filtered_df['landing_site'].dropna().unique().tolist())
-site_color_scale = alt.Scale(domain=active_sites, scheme='tableau10')
+site_palette = fish(n=max(len(active_sites), 2), option=ACTIVE_PALETTE_NAME)[:len(active_sites)]
+site_color_scale = alt.Scale(domain=active_sites, range=site_palette)
 
 # --- Map ---
 st.header("Landing Records")
@@ -172,7 +201,7 @@ if not coords.empty:
         get_position='[lon, lat]',
         get_radius='records / 25',
         radius_units=String('pixels'),
-        get_fill_color=[200, 30, 0, 160],
+        get_fill_color=hex_to_rgba(ACCENT_COLOR, 185),
         get_line_color=[255, 255, 255, 220],
         stroked=True,
         line_width_min_pixels=1,
@@ -249,7 +278,7 @@ with col_viz1:
             .count()
             .rename(columns={'_uuid': 'records'})
         )
-        fig_boat = alt.Chart(boat_type).mark_bar(color='#2b7bba').encode(
+        fig_boat = alt.Chart(boat_type).mark_bar(color=PRIMARY_COLOR).encode(
             x=alt.X('boat_type:N', title='Type of Fishing Vessel', sort='-y'),
             y=alt.Y('records:Q', title='Number of Records'),
             tooltip=[
@@ -270,10 +299,12 @@ with col_viz1:
             .count()
             .rename(columns={'_uuid': 'records'})
         )
+        group_domain = sorted(filtered_df['group_catch'].dropna().unique().tolist())
+        group_palette = fish(n=max(len(group_domain), 2), option=ACTIVE_PALETTE_NAME, begin=0.1, end=0.9)[:len(group_domain)]
         fig_group = alt.Chart(site_catch_df).mark_bar().encode(
             x=alt.X('landing_site:N', title='Landing Site', sort='-y'),
             y=alt.Y('records:Q', title='Number of Landings'),
-            color=alt.Color('group_catch:N', title='Species Group', scale=alt.Scale(scheme='set2')),
+            color=alt.Color('group_catch:N', title='Species Group', scale=alt.Scale(domain=group_domain, range=group_palette)),
             tooltip=[
                 alt.Tooltip('landing_site:N', title='Landing Site'),
                 alt.Tooltip('group_catch:N', title='Species Group'),
@@ -294,7 +325,7 @@ with col_viz2:
         gear_type = exploded_words.value_counts().reset_index()
         gear_type.columns = ['gear_type', 'count']
 
-        fig_gear = alt.Chart(gear_type).mark_bar(color='#2b7bba').encode(
+        fig_gear = alt.Chart(gear_type).mark_bar(color=SECONDARY_COLOR).encode(
             x=alt.X('gear_type:N', title='Type of Gear', sort='-y'),
             y=alt.Y('count:Q', title='Number of Records'),
             tooltip=[
@@ -327,10 +358,12 @@ with col_viz2:
         )
         effort_df = daily_vessel.groupby(['landing_site', 'boat_type'], as_index=False)['effort'].sum()
 
+        vessel_domain = sorted(effort_df['boat_type'].dropna().unique().tolist())
+        vessel_palette = fish(n=max(len(vessel_domain), 2), option=ACTIVE_PALETTE_NAME, direction=-1)[:len(vessel_domain)]
         fig_effort_vessel = alt.Chart(effort_df).mark_bar().encode(
             x=alt.X('landing_site:N', title='Landing Site', sort='-y'),
             y=alt.Y('effort:Q', title='Estimated Fisher-Days'),
-            color=alt.Color('boat_type:N', title='Vessel Type', scale=alt.Scale(scheme='category10')),
+            color=alt.Color('boat_type:N', title='Vessel Type', scale=alt.Scale(domain=vessel_domain, range=vessel_palette)),
             tooltip=[
                 alt.Tooltip('landing_site:N', title='Landing Site'),
                 alt.Tooltip('boat_type:N', title='Vessel Type'),
@@ -406,10 +439,12 @@ with col_yield1:
         if catch_ts.empty:
             st.info("No catch weight records available for the selected filters.")
         else:
+            biomass_groups = sorted(catch_ts['group_catch'].dropna().unique().tolist())
+            biomass_palette = fish(n=max(len(biomass_groups), 2), option=ACTIVE_PALETTE_NAME, begin=0.1, end=0.9)[:len(biomass_groups)]
             fig_biomass_ts = alt.Chart(catch_ts).mark_bar().encode(
                 x=alt.X('period:T', title=f'Date ({time_agg})'),
                 y=alt.Y('total_kg:Q', title='Landed Catch Weight [kg]', stack='zero'),
-                color=alt.Color('group_catch:N', title='Species Group', scale=alt.Scale(scheme='set2')),
+                color=alt.Color('group_catch:N', title='Species Group', scale=alt.Scale(domain=biomass_groups, range=biomass_palette)),
                 tooltip=[
                     alt.Tooltip('period:T', title='Period', format='%Y-%m-%d'),
                     alt.Tooltip('group_catch:N', title='Species Group'),
@@ -441,7 +476,28 @@ with col_yield2:
             )
 
             fig_cpue_box = alt.Chart(cpue_trimmed).mark_boxplot(
-                extent='min-max', size=28, color='#0284c7'
+                extent='min-max',
+                size=28,
+                box=alt.MarkConfig(
+                    fill=PRIMARY_COLOR,
+                    fillOpacity=0.85,
+                    stroke='#0f172a',
+                    strokeWidth=1.5
+                ),
+                median=alt.MarkConfig(
+                    color='#ffffff',
+                    stroke='#0f172a',
+                    strokeWidth=2.5
+                ),
+                rule=alt.MarkConfig(
+                    color='#0f172a',
+                    strokeWidth=1.5
+                ),
+                ticks=alt.MarkConfig(
+                    color='#0f172a',
+                    strokeWidth=1.5,
+                    size=14
+                )
             ).encode(
                 y=alt.Y('boat_type:N', title=None, sort=vessel_order),
                 x=alt.X('CPUE:Q', title='CPUE [kg / fisher / hour]'),
@@ -455,6 +511,7 @@ with col_yield2:
             st.altair_chart(fig_cpue_box, width='stretch')
 
 st.sidebar.markdown("---")
+st.sidebar.caption(f"🎨 Active palette: *{ACTIVE_PALETTE_NAME.replace('_', ' ')}*")
 st.sidebar.info(
     "Data collected with KoboToolbox at landing sites in Tanzania and updated every 10 days. "
     "Raw data can be found at https://zenodo.org/records/15229813"
