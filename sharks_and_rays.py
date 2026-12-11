@@ -2,536 +2,574 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import altair as alt
-import streamlit as st
-import plotly.express as px
-from datetime import date, datetime, timedelta
 import pydeck as pdk
+from pydeck.types import String
 
-IUCN_columns = [
-    'Shark_or_Ray', 
-    'Scientific_name', 
-    'Male_size_at_maturity_cm_DW_TL', 
-    'Female_size_at_maturity_cm_DW_TL', 
-    'Red_List_Status', 
-    'IUCN_color'
-]
+from poster_generator_lang import DF_IUCN, IUCN_PALETTE, clean_label
 
-IUCN_values = [
-    ['Ray', 'Acroteriobatus zanzibarensis', np.nan, np.nan, 'NT', 'seagreen'],
-    ['Ray', 'Aetobatus ocellatus', 100, 150, 'VU', 'lime'],
-    ['Ray', 'Aetomylaeus vespertilio', 170, np.nan, 'EN', 'darkorange'],
-    ['Shark', 'Alopias pelagicus', 250, 250, 'EN', 'darkorange'],
-    ['Shark', 'Alopias superciliosus', 245, 280, 'VU', 'lime'],
-    ['Ray', 'Bathytoshia lata', 100, 110, 'LC', 'blue'],
-    ['Shark', 'Carcharhinus albimarginatus', 160, 160, 'VU', 'lime'],
-    ['Shark', 'Carcharhinus altimus', 215, 225, 'NT', 'seagreen'],
-    ['Shark', 'Carcharhinus amblyrhynchos', 110, 120, 'EN', 'darkorange'],
-    ['Shark', 'Carcharhinus brevipinna', np.nan, np.nan, 'VU', 'lime'],
-    ['Shark', 'Carcharhinus falciformis', 180, 180, 'VU', 'lime'],
-    ['Shark', 'Carcharhinus humani', 75, np.nan, 'DD', 'grey'],
-    ['Shark', 'Carcharhinus leucas', 160, 180, 'NT', 'seagreen'],
-    ['Shark', 'Carcharhinus limbatus', np.nan, np.nan, 0, np.nan],
-    ['Shark', 'Carcharhinus longimanus', 170, 175, 'CR', 'red'],
-    ['Shark', 'Carcharhinus melanopterus', 90, 95, 'VU', 'lime'],
-    ['Shark', 'Carcharhinus obscurus', 215, 220, 'EN', 'darkorange'],
-    ['Shark', 'Carcharhinus plumbeus', np.nan, np.nan, 0, np.nan],
-    ['Shark', 'Carcharhinus sealei', np.nan, np.nan, 0, np.nan],
-    ['Shark', 'Carcharhinus sorrah', 90, 95, 'NT', 'seagreen'],
-    ['Shark', 'Carcharhinus spp', np.nan, np.nan, 'NE', 'grey'],
-    ['Shark', 'Carcharodon carcharias', 310, 400, 'VU', 'lime'],
-    ['Shark', 'Centrophorus spp', np.nan, np.nan, 'NE', 'grey'],
-    ['Shark', 'Cirrhigaleus asper', 90, 85, 'DD', 'grey'],
-    ['Ray', 'Dasyatidae', np.nan, np.nan, 'NE', 'grey'],
-    ['Shark', 'Echinorhinus brucus', np.nan, np.nan, 0, np.nan],
-    ['Shark', 'Galeocerdo cuvier', 250, 275, 'NT', 'seagreen'],
-    ['Shark', 'Hemipristis elongata', 110, 120, 'VU', 'lime'],
-    ['Shark', 'Heptranchias perlo', 75, 90, 'NT', 'seagreen'],
-    ['Shark', 'Heterodontus ramalheira', np.nan, np.nan, 'DD', 'grey'],
-    ['Shark', 'Hexanchus griseus', 125, 400, 'NT', 'seagreen'],
-    ['Shark', 'Hexanchus nakamurai', 140, 125, 'NT', 'seagreen'],
-    ['Ray', 'Himantura leoparda', 70, np.nan, 'VU', 'lime'],
-    ['Ray', 'Himantura uarnak', 80, np.nan, 'VU', 'lime'],
-    ['Shark', 'Hypogaleus hyugaensis', 100, 100, 'LC', 'blue'],
-    ['Shark', 'Isurus oxyrinchus', 165, 265, 'EN', 'darkorange'],
-    ['Shark', 'Isurus paucus', 165, 265, 'EN', 'darkorange'],
-    ['Shark', 'Loxodon macrorhinus', 60, 80, 'LC', 'blue'],
-    ['Ray', 'Maculabatis ambigua', 60, 60, 'NT', 'seagreen'],
-    ['Ray', 'Megatrygon microps', np.nan, np.nan, 'DD', 'grey'],
-    ['Ray', 'Mobula eregoodoo', 100, 90, 'EN', 'darkorange'],
-    ['Ray', 'Mobula kuhlii', 115, 115, 'EN', 'darkorange'],
-    ['Ray', 'Mobula mobular', 200, 235, 'EN', 'darkorange'],
-    ['Ray', 'Mobula tarapacana', 235, 270, 'EN', 'darkorange'],
-    ['Ray', 'Mobula thurstoni', 150, 150, 'EN', 'darkorange'],
-    ['Shark', 'Mustelus manazo', 55, 60, 'EN', 'darkorange'],
-    ['Shark', 'Mustelus mosis', 65, 75, 'NT', 'seagreen'],
-    ['Ray', 'Neotrygon caeruleopunctata', 30, np.nan, 'NE', 'grey'],
-    ['Shark', 'Odontaspis ferox', 200, 300, 'VU', 'lime'],
-    ['Ray', 'Pastinachus ater', np.nan, np.nan, 'LC', 'blue'],
-    ['Ray', 'Pateobatis fai', 110, np.nan, 'VU', 'lime'],
-    ['Ray', 'Pateobatis jenkinsii', 75, np.nan, 'VU', 'lime'],
-    ['Shark', 'Prionace glauca', 185, 185, 'NT', 'seagreen'],
-    ['Shark', 'Pseudoginglymostoma brevicaudatum', 60, 55, 'CR', 'red'],
-    ['Ray', 'Rhina ancylostoma', np.nan, np.nan, 0, np.nan],
-    ['Ray', 'Rhina ancylostomus', 150, 180, 'CR', 'red'],
-    ['Ray', 'Rhinobatos austini', np.nan, np.nan, 'DD', 'grey'],
-    ['Ray', 'Rhinoptera jayakari', 80, np.nan, 'NE', 'grey'],
-    ['Shark', 'Rhizoprionodon acutus', 55, 60, 'VU', 'lime'],
-    ['Ray', 'Rhynchobatus australiae', 125, 155, 'CR', 'red'],
-    ['Shark', 'Sphyrna lewini', 140, 210, 'CR', 'red'],
-    ['Shark', 'Sphyrna mokarran', 225, 210, 'CR', 'red'],
-    ['Shark', 'Sphyrna spp', np.nan, np.nan, 0, np.nan],
-    ['Shark', 'Sphyrna zygaena', 250, 265, 'VU', 'lime'],
-    ['Shark', 'Squalus mitsukurii', np.nan, np.nan, 0, np.nan],
-    ['Shark', 'Squalus spp', 90, 85, 'NE', 'grey'],
-    ['Shark', 'Stegostoma tigrinum', 150, 170, 'EN', 'darkorange'],
-    ['Ray', 'Taeniura lymma', 20, np.nan, 'NT', 'seagreen'],
-    ['Ray', 'Taeniurops meyeni', 100, np.nan, 'VU', 'lime'],
-    ['Ray', 'Torpedo fuscomaculata', np.nan, np.nan, 'DD', 'grey'],
-    ['Shark', 'Triaenodon obesus', 105, 105, 'VU', 'lime'],
-    ['Ray', 'Urogymnus asperrimus', 90, 100, 'VU', 'lime']
-]
+st.set_page_config(page_title="Sharks & Rays Landings Dashboard", layout="wide")
 
-df_IUCN = pd.DataFrame(IUCN_values, columns=IUCN_columns)
 
 @st.cache_data
 def read_data(filename):
- #df = pd.read_parquet(filename)
- df = pd.read_csv(filename, low_memory=False) # parquet loses some data
- return df
+    df = pd.read_csv(filename, low_memory=False)
+    return df
 
-df = read_data('kobo_data/SHARK_kobo_data.csv') # parquet loses some data
 
-df = pd.merge(df, df_IUCN, left_on='Scientific_name', right_on = 'Scientific_name', how='left')
-
-df['today'] = pd.to_datetime(df['today'],format='mixed')
-
-#df['Index'] = pd.to_datetime(df['today'],format='mixed')
-
-# merge with data in field Date coming from import of old data
-#df.loc[df['Date'] != '', 'today'] = df['Date']
-#df = df.drop('Date', axis=1)
-
-df['date'] = pd.to_datetime(df['today'],format='mixed').dt.date
-df['month'] = df['today'].dt.month
-df['year'] = df['today'].dt.year
-df = df.set_index('today')
+df = read_data('kobo_data/SHARK_kobo_data.csv')
 
 # --- Sidebar Filters ---
-
 st.sidebar.header("Filters ⚙️")
 
-# Check if DataFrame is empty before attempting to filter
 if df.empty:
-    st.warning("No data loaded. Please check your Excel file, sheet name, and column headers.")
-    # Display an empty DataFrame or a message
-    st.header("Filtered Data Records")
-    st.dataframe(pd.DataFrame(), width='stretch') # Display an empty DataFrame
-    st.stop() # Stop further execution if no data
+    st.warning("No data loaded. Please check your CSV file and column headers.")
+    st.stop()
 
-min_date = df['date'].min() #date(2019,1,1)
+if 'Scientific_name' in df.columns:
+    df = pd.merge(df, DF_IUCN, on='Scientific_name', how='left')
+
+df['datetime'] = pd.to_datetime(df['today'], format='mixed', errors='coerce')
+df = df.dropna(subset=['datetime'])
+df['date'] = df['datetime'].dt.date
+
+time_agg = st.sidebar.selectbox(
+    "Select Time Aggregation:",
+    options=["Daily", "Weekly", "Monthly", "Yearly"],
+    index=2  # Default to Monthly
+)
+freq_map = {"Daily": "D", "Weekly": "W-MON", "Monthly": "MS", "Yearly": "YS"}
+freq = freq_map[time_agg]
+
+min_date = df['date'].min()
 max_date = df['date'].max()
 
 date_range = st.sidebar.date_input(
-    "Select today Range:",
+    "Select Date Range:",
     value=(min_date, max_date),
     min_value=min_date,
     max_value=max_date,
-    key='date_filter'
+    key='shark_date_filter'
 )
 
-start_date = min_date
-end_date = max_date
-if len(date_range) == 2:
-    start_date, end_date = date_range
+start_date, end_date = date_range if len(date_range) == 2 else (min_date, max_date)
 
-# market filter
-
-all_markets = sorted(df['market'].dropna().unique())
+all_markets = sorted(df['market'].dropna().unique()) if 'market' in df.columns else []
 selected_markets = st.sidebar.multiselect(
     "Select Market(s):",
     options=all_markets,
     default=all_markets,
-    key='market_filter'
+    key='shark_market_filter'
 )
 
-# site filter
-
-all_sites = sorted(df['landing_site'].dropna().unique())
+all_sites = sorted(df['landing_site'].dropna().unique()) if 'landing_site' in df.columns else []
 selected_sites = st.sidebar.multiselect(
     "Select Landing Site(s):",
     options=all_sites,
     default=all_sites,
-    key='site_filter'
+    key='shark_site_filter'
 )
 
-# type catch filter
-
-#if 'secondary_options' not in st.session_state:
-#    # Start with the options corresponding to the first category by default
-##    default_category = df_IUCN['Scientific_name'].to_list()
-#    st.session_state.secondary_options = df_IUCN['Scientific_name'].to_list()
-#    st.session_state.secondary_selection = [st.session_state.secondary_options[0]] 
-#
-#def update_species_menu():
-#    """Callback function executed when the primary menu changes."""
-#    # Read the new primary selection's key
-#    selected_category = st.session_state.primary_selection 
-#
-#    # Update the list of options for the secondary menu
-#    st.session_state.secondary_options = df_IUCN[df_IUCN['Shark_or_Ray'].isin(selected_category)]['Scientific_name'].to_list()
-#
-#    new_options = st.session_state.secondary_options
-#    st.session_state.secondary_selection = [new_options[:]] if new_options else []
-
-
-all_groups = ['Ray', 'Shark'] #sorted(df['Type of catch'].dropna().unique())
+all_groups = ['Ray', 'Shark']
 selected_groups = st.sidebar.multiselect(
     "Select Group(s):",
     options=all_groups,
-    default=['Ray', 'Shark'],
-    key='selected_groups'
+    default=all_groups,
+    key='shark_selected_groups'
 )
 
-# species filter
- 
-
-#top_species = df.groupby(['Scientific_name'])['_uuid'].count().sort_values()
-#top_species = top_species[top_species > np.percentile(top_species,80)].sort_index()
-#
-#selected_species = st.sidebar.multiselect(
-#    "Select Top Species(s):",
-#    options=st.session_state.secondary_options,
-#    default=st.session_state.secondary_options,
-#    key='secondary_selection',
-#)
-
 # --- Apply Filters ---
-
-filtered_df = df[(df['date'] >= start_date) & (df['date'] <= end_date) & (df['landing_site'].isin(selected_sites) | df['market'].isin(selected_markets)) & (df['type'].isin(selected_groups))]
-
-# # --- Poster Export Option ---
-# try:
-#     from poster_generator import render_poster_export_ui
-#     render_poster_export_ui(
-#         df=filtered_df,
-#         report_type="sharks_rays",
-#         start_date=start_date,
-#         end_date=end_date,
-#         selected_sites=selected_sites,
-#         selected_groups=selected_groups,
-#         selected_markets=selected_markets
-#     )
-# except Exception:
-#     pass
-
-
-# --- Main Page Content ---
-
-col1, mid, col2 = st.columns([20,1,5])
-
-with col1:
- st.markdown("""
-     <style>
-     .h1-custom {
-         font-family: 'Futura', serif;
-         font-size: 30px !important;
-         font-weight: bold;
-     }
-     </style>
-     <style>
-     .h2-custom {
-         font-family: 'Futura', serif;
-         font-size: 50px !important;
-         font-color: silver;
-         font-weight: bold;
-     }
-     </style>
-
-     <h1 class="h1-custom">Field Activities</h1>
-     <h2 class="h2-custom">Landings of Sharks and Rays</h2>
-     """, unsafe_allow_html=True)
-
-#    st.write('Artisanal Landings Data Visualization')
-
-#print(st.get_option("theme.style"))
-
-#with col2:
-# if st.context.theme == 'dark':
- #st.image('./img/WCS-logo_white.png', width=300)
-# else:
-# st.image('./img/WCS-logo.png', width=300)
-
-st.markdown(f"Visualizing data from **{start_date.strftime('%Y-%m-%d')}** to **{end_date.strftime('%Y-%m-%d')}** for sites: **{', '.join(selected_sites) if selected_sites else 'None'}**.")
-st.markdown("---") # Separator
-
-
-# I would add a time series of sampling days for the landing sites
-
-if not filtered_df.empty:
-    total_records = len(filtered_df['Scientific_name'])
-    total_species = len(filtered_df['Scientific_name'].unique())
-    total_weight = filtered_df['weight'].sum()
-
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric(label="Number of Records", value=total_records)
-    with col2:
-        st.metric(label="Number of Species Landed", value=total_species)
-    with col3:
-        st.metric(label="Total Catch (kg)", value=f"{total_weight:,.2f}")
-    st.markdown("---")
-else:
-    st.warning("No data available for the selected filters.")
-
-# --- Visualizations ---
-
-if not filtered_df.empty:
-
- st.header("Landing Records")
-
- coords = pd.merge(filtered_df[['landing_site','_gps_latitude']].groupby('landing_site').median(), filtered_df[['landing_site','_gps_longitude']].groupby('landing_site').median(), right_index=True, left_index=True)
- coords = pd.merge(coords, filtered_df[['landing_site','_gps_latitude']].groupby('landing_site').count(), right_index=True, left_index=True)
- coords = coords.rename(columns = {'_gps_latitude_x' : 'lat', '_gps_longitude' : 'lon', '_gps_latitude_y' : 'count'})
- coords['count'] = coords['count']*10 
-
- coords = coords.dropna().reset_index()
- 
- # 2. Define the Dot Layer
- dots_layer = pdk.Layer(
-     'ScatterplotLayer',
-     coords.dropna(),
-     get_position='[lon, lat]',
-     get_radius='count',
-     get_color='[200, 30, 0, 160]',
- )
- 
- # 3. Define the Label Layer
- labels_layer = pdk.Layer(
-     "TextLayer",
-     coords.dropna(),
-     get_position='[lon, lat]',
-     get_text='landing_site',
-     get_size=12,
-     get_color=[1, 1, 1],
-     get_alignment_baseline="'bottom'",
- )
- 
- # 4. Render the Map
- st.pydeck_chart(pdk.Deck(
-     map_style='light',
-     layers=[dots_layer, labels_layer],
-     #layers=[dots_layer],
-     initial_view_state=pdk.ViewState(
-         latitude=np.mean(coords.lat),
-         longitude=np.mean(coords.lon),
-         zoom=7,
-         pitch=0,
-     ),
- ))
-
-
-
-
- # 1. Catch Weight Over Time (Line Chart)
- con0 = st.container(border=True)
-
- con0.subheader('Sampling Effort')
- effort_time = filtered_df.groupby('landing_site')['_uuid'].resample('ME').count().reset_index() 
- fig_effort = alt.Chart(effort_time).mark_bar().encode(
-  x=alt.X('yearmonth(today):O', title='Date'),
-  y=alt.Y('_uuid', title='Number of Records', stack='zero'),
-  color='landing_site'
-  )
- 
- con0.altair_chart(fig_effort, width='stretch')
-
-
- st.header('Life History Traits and IUCN Categories')
- df_IUCN
-
-
- # Split into two columns for side-by-side charts
- col_viz1, col_viz2 = st.columns(2)
-
- with col_viz1:
-
-  con1 = col_viz1.container(border=True)
-
-  # Landings by Species 
-
-  con1.subheader("Top Landings by Species")
-
-  landings_species = filtered_df.groupby(['Red_List_Status','IUCN_color','Scientific_name']).count().sort_values('_uuid')['_uuid'].reset_index() 
-  landings_species = landings_species[landings_species['_uuid'] > np.percentile(landings_species['_uuid'],50)].sort_values('_uuid')
-
-  IUCN_status = ['Critically Endangered', 'Endangered', 'Vulnerable', 'Near Threatened', 'Least Concern', 'Data Deficient']
-  IUCN_status = ['CR', 'EN', 'VU', 'NT', 'LC', 'DD', 'NE']
-  IUCN_hex_colors = ['#D40000', '#FF7C00', '#FFD800', '#00A859', '#0085C8', '#CCCCCC', '#CCCCCC'] # Red, Orange, Yellow, Green, Blue, Gray
-  
-  IUCN_color = pd.DataFrame({
-      'Red_List_Status': IUCN_status,
-      'Color': IUCN_hex_colors
-  })
-
-  color_scale = alt.Scale(
-   domain=IUCN_color['Red_List_Status'].tolist(),
-   range=IUCN_color['Color'].tolist()
-   )
-
-  fig_species = alt.Chart(landings_species).mark_bar().encode(
-   x=alt.X('Scientific_name', title='Scientific Name', sort=None),
-   y=alt.Y('_uuid', title='Number of Records'),
-   color=alt.Color('Red_List_Status:N', scale=color_scale, legend=alt.Legend(title="IUCN Red List Status"))).properties().configure_axis(labelLimit=1000)
-
-  con1.altair_chart(fig_species, width='stretch')
-
-
-  con2 = col_viz1.container(border=True)
-
-  # Landings by IUCN Category
-
-  con2.subheader("Maturity Ratio")
-  con2.markdown('Distribution of the ratios of the number of adults and juveniles landed for each species.')
-
-  #matrity_df = filtered_df.groupby(['group_catch','landing_site'])['_uuid'].count().reset_index().sort_values(by='_uuid', ascending=False)
-
-  filtered_df.loc[(filtered_df['sex'] == 'Male') & (filtered_df['Shark_or_Ray'] == 'Ray'),'maturity'] = filtered_df.loc[(filtered_df['sex'] == 'Male') & (filtered_df['Shark_or_Ray'] == 'Ray'), 'disc_width'].astype('float')/filtered_df.loc[(filtered_df['sex'] == 'Male') & (filtered_df['Shark_or_Ray'] == 'Ray'), 'Male_size_at_maturity_cm_DW_TL'].astype('float')
-
-  filtered_df.loc[(filtered_df['sex'] == 'Female') & (filtered_df['Shark_or_Ray'] == 'Ray'),'maturity'] = filtered_df.loc[(filtered_df['sex'] == 'Female') & (filtered_df['Shark_or_Ray'] == 'Ray'), 'disc_width'].astype('float')/filtered_df.loc[(filtered_df['sex'] == 'Female') & (filtered_df['Shark_or_Ray'] == 'Ray'), 'Female_size_at_maturity_cm_DW_TL'].astype('float')
-
-  filtered_df.loc[(filtered_df['sex'] == 'Male') & (filtered_df['Shark_or_Ray'] == 'Shark'),'maturity'] = filtered_df.loc[(filtered_df['sex'] == 'Male') & (filtered_df['Shark_or_Ray'] == 'Shark'), 'total_length'].astype('float')/filtered_df.loc[(filtered_df['sex'] == 'Male') & (filtered_df['Shark_or_Ray'] == 'Shark'), 'Male_size_at_maturity_cm_DW_TL'].astype('float')
-
-  filtered_df.loc[(filtered_df['sex'] == 'Female') & (filtered_df['Shark_or_Ray'] == 'Shark'),'maturity'] = filtered_df.loc[(filtered_df['sex'] == 'Female') & (filtered_df['Shark_or_Ray'] == 'Shark'), 'total_length'].astype('float')/filtered_df.loc[(filtered_df['sex'] == 'Female') & (filtered_df['Shark_or_Ray'] == 'Shark'), 'Female_size_at_maturity_cm_DW_TL'].astype('float')
-
-  line = alt.Chart(filtered_df).mark_rule(color='black', size=2).encode(
-    x=alt.X(datum=1) # Draws a vertical line at x=10
-  )
-
-  fig_maturity = alt.Chart(filtered_df).mark_bar().encode(
-    x = alt.X('maturity:Q', title='Maturity Ratio', bin=alt.Bin(extent=[0,3], step=0.2)),
-    y = alt.Y('count():Q', title='Individuals')
-#    color='group_catch'
-  )
-
-  con2.altair_chart(fig_maturity + line, width='stretch')
-
-
- # Fishing Gear
-
-  con5 = col_viz1.container(border=True)
-
-  con5.subheader('Fishing Gear')
-  con5.markdown('Count of the fishing gear used. In some cases, multiple gears were used during the same fishing trip.')
-#  con5.markdown('Type of gear used')
- 
-
-  gears = ['gear_type/basket_traps',
-       'gear_type/hook_line', 'gear_type/spear_gun', 'gear_type/beach_seines',
-       'gear_type/ring_nets', 'gear_type/gill_nets_3', 'gear_type/gill_nets_6',
-       'gear_type/longline', 'gear_type/reef_seine_set_net',
-       'gear_type/drift_net']
-
-  gear_df = []
-
-  for gear in gears:
-   gear_df_t = filtered_df[filtered_df[gear] == 1]
-  
-   gear_df.append([gear[10:],gear_df_t.count()['_uuid']])
-
-  gear_df = pd.DataFrame(gear_df, columns=['gear_type','count']) 
-  gear_df = gear_df.sort_values(by='count')[-7:]
-
-  base = alt.Chart(gear_df).encode(
-    alt.Theta("count:Q").stack(True),
-    alt.Color("gear_type:N").legend(None)
- )
-
- fig_pie = base.mark_arc(outerRadius=120)
- text = base.mark_text(radius=140, size=12, fill='black').encode(text="gear_type:N")
-  
- con5.altair_chart(fig_pie + text, width='stretch')
-
-
-
-
-
-
- # Fishing Gear Targetted
-
-
-
-
-
-
-
-
-
- with col_viz2:
-
-  # Landings by Gear Type
-
-  con3 = col_viz2.container(border=True)
-
-  con3.subheader("IUCN Status of Landings")
-
-  IUCN_status_df = filtered_df.groupby(['Red_List_Status'])['_uuid'].count().reset_index().sort_values(by='_uuid', ascending=False).drop(0)
-
-  fig_IUCN = alt.Chart(IUCN_status_df).mark_bar().encode(
-   x = alt.X('Red_List_Status', title='Red_List_Status', sort=None),
-   y = alt.Y('_uuid', title='Number of landings'), 
-   color=alt.Color( 'Red_List_Status:N', scale=color_scale, legend=alt.Legend(title="IUCN Red List Status"))).properties().configure_axis(labelLimit=1000) 
-
-  con3.altair_chart(fig_IUCN, width='stretch')
-
-  # Sex Ratio 
-
-  con4 = col_viz2.container(border=True)
-
-  con4.subheader('Sex Ratio')
-  con4.markdown('Distribution of the ratios of the number of females and males landed for each species.')
-
-  sex_ratio_df = filtered_df[filtered_df['sex'] == 'Female'].groupby('Scientific_name')['_uuid'].count()/filtered_df[filtered_df['sex'] == 'Male'].groupby('Scientific_name')['_uuid'].count()
-  sex_ratio_df = sex_ratio_df.reset_index()
- 
-#  site_catch_df = filtered_df.groupby(['group_catch','landing_site'])['_uuid'].count().reset_index().sort_values(by='_uuid', ascending=False)
-
-  fig_sex_ratio = alt.Chart(sex_ratio_df).mark_bar().encode(
-   x = alt.X('_uuid:Q', title='Sex Ratio (female/male)', bin=alt.Bin(extent=[0,3], step=0.2)),
-   y = alt.Y('count():Q', title='Individuals')
-  )
-
-  line = alt.Chart(filtered_df).mark_rule(color='black', size=2).encode(
-   x=alt.X(datum=1) # Draws a vertical line at x=10
-  )
-
-  con4.altair_chart(fig_sex_ratio + line, width='stretch')
-
-
- # Targetted
-
-
-  con6 = col_viz2.container(border=True)
-
-  con6.subheader('Targeted')
-  con6.markdown('Count of whether elasmobranchs were targeted during the fishing trip.')
-
-  targeted_df = filtered_df.groupby('targeted').count().reset_index()
-
-  base = alt.Chart(targeted_df).encode(
-    alt.Theta("_uuid:Q").stack(True),
-    alt.Color("targeted:N").legend(None)
-  )
-
-  fig_pie = base.mark_arc(outerRadius=120)
-  text = base.mark_text(radius=140, size=12, fill='black').encode(text="targeted:N")
-  
-  con6.altair_chart(fig_pie + text, width='stretch')
-
-
-else:
-    # This block is executed if filtered_df is empty (e.g., no data, or filters result in empty set)
-    st.markdown("---")
+taxon_col = 'Shark_or_Ray' if 'Shark_or_Ray' in df.columns else ('type' if 'type' in df.columns else None)
+
+mask = (df['date'] >= start_date) & (df['date'] <= end_date)
+if taxon_col:
+    mask &= df[taxon_col].isin(selected_groups)
+
+loc_mask = pd.Series(False, index=df.index)
+if 'landing_site' in df.columns and selected_sites:
+    loc_mask |= df['landing_site'].isin(selected_sites)
+if 'market' in df.columns and selected_markets:
+    loc_mask |= df['market'].isin(selected_markets)
+if ('landing_site' in df.columns and selected_sites) or ('market' in df.columns and selected_markets):
+    mask &= loc_mask
+
+filtered_df = df[mask].copy()
+
+# --- Header ---
+st.markdown("""
+    <style>
+    .h1-custom {
+        font-family: 'Futura', sans-serif;
+        font-size: 30px !important;
+        font-weight: bold;
+        margin-bottom: 0;
+    }
+    .h2-custom {
+        font-family: 'Futura', sans-serif;
+        font-size: 50px !important;
+        color: silver;
+        font-weight: bold;
+        margin-top: 0;
+    }
+    </style>
+    <h1 class="h1-custom">Field Activities</h1>
+    <h2 class="h2-custom">Landings of Sharks and Rays</h2>
+""", unsafe_allow_html=True)
+
+st.markdown(
+    f"Visualizing data from **{start_date.strftime('%Y-%m-%d')}** to **{end_date.strftime('%Y-%m-%d')}** "
+    f"for sites: **{', '.join(selected_sites) if selected_sites else 'None'}**."
+)
+st.markdown("---")
+
+if filtered_df.empty:
     st.warning("No data available for the selected filters. Showing a preview of all loaded data.")
     st.header("Original Data Preview (Top 10 rows)")
-    st.dataframe(df.head(10), width='stretch') # Show head of the full dataset if filters yielded no results
+    st.dataframe(df.head(10), width='stretch')
+    st.stop()
 
+# --- KPI Metrics ---
+total_records = len(filtered_df)
+total_species = filtered_df['Scientific_name'].dropna().nunique() if 'Scientific_name' in filtered_df.columns else 0
+total_weight = np.nansum(pd.to_numeric(filtered_df['weight'], errors='coerce')) if 'weight' in filtered_df.columns else 0.0
+threat_count = int(filtered_df['Red_List_Status'].isin(['CR', 'EN', 'VU']).sum()) if 'Red_List_Status' in filtered_df.columns else 0
+threat_pct = (threat_count / max(1, total_records)) * 100
+
+col1, col2, col3, col4 = st.columns(4)
+with col1:
+    st.metric(label="Number of Records", value=f"{total_records:,}")
+with col2:
+    st.metric(label="Number of Species Landed", value=f"{total_species:,}")
+with col3:
+    st.metric(label="Total Catch (kg)", value=f"{total_weight:,.2f}")
+with col4:
+    st.metric(label="Threatened (CR/EN/VU)", value=f"{threat_pct:.1f}%", delta=f"{threat_count:,} records", delta_color="off")
+st.markdown("---")
+
+# --- Map ---
+st.header("Landing Records")
+st.caption(
+    "Median GPS coordinates of elasmobranch landing sites and markets after filtering out invalid "
+    "coordinates. Circle radii scale proportionally with the total number of individual shark and ray "
+    "records logged at each location."
+)
+
+loc_col = 'landing_site' if 'landing_site' in filtered_df.columns else 'market'
+if {'_gps_latitude', '_gps_longitude', loc_col}.issubset(filtered_df.columns):
+    gps_df = filtered_df.copy()
+    gps_df['_gps_latitude'] = pd.to_numeric(gps_df['_gps_latitude'], errors='coerce')
+    gps_df['_gps_longitude'] = pd.to_numeric(gps_df['_gps_longitude'], errors='coerce')
+    valid_gps = gps_df[
+        gps_df['_gps_latitude'].between(-15.0, 2.0) &
+        gps_df['_gps_longitude'].between(28.0, 45.0) &
+        ~((gps_df['_gps_latitude'].abs() < 0.01) & (gps_df['_gps_longitude'].abs() < 0.01))
+    ]
+
+    med_coords = valid_gps.groupby(loc_col)[['_gps_latitude', '_gps_longitude']].median().dropna()
+    total_counts = filtered_df.groupby(loc_col).size().rename('count')
+    coords = med_coords.join(total_counts).rename(
+        columns={'_gps_latitude': 'lat', '_gps_longitude': 'lon'}
+    ).reset_index()
+
+    if not coords.empty:
+        dots_layer = pdk.Layer(
+            'ScatterplotLayer',
+            data=coords,
+            get_position='[lon, lat]',
+            get_radius='count / 10',
+            radius_units=String('pixels'),
+            get_fill_color=[234, 88, 12, 175],
+            get_line_color=[255, 255, 255, 220],
+            stroked=True,
+            line_width_min_pixels=1,
+            pickable=True,
+        )
+
+        labels_layer = pdk.Layer(
+            "TextLayer",
+            data=coords,
+            get_position='[lon, lat]',
+            get_text=loc_col,
+            get_size=13,
+            get_color=[20, 20, 20, 230],
+            get_alignment_baseline=String('bottom'),
+            get_pixel_offset=[0, -10],
+        )
+
+        st.pydeck_chart(pdk.Deck(
+            map_style='light',
+            layers=[dots_layer, labels_layer],
+            initial_view_state=pdk.ViewState(
+                latitude=coords['lat'].mean(),
+                longitude=coords['lon'].mean(),
+                zoom=7,
+                pitch=0,
+            ),
+            tooltip={
+                "html": f"<h4>{{{loc_col}}}</h4><p>Records: <b>{{count}}</b></p>"
+            }
+        ))
+    else:
+        st.info("No valid GPS coordinates available for the selected filters.")
+
+# --- Sampling Effort Over Time ---
+active_locs = sorted(filtered_df[loc_col].dropna().unique().tolist())
+loc_color_scale = alt.Scale(domain=active_locs, scheme='tableau10')
+
+with st.container(border=True):
+    st.subheader('Sampling Effort')
+    st.caption(
+        "Temporal distribution of recorded shark and ray landings across sampling locations, "
+        "aggregated by the selected time step."
+    )
+    effort_time = (
+        filtered_df.groupby([loc_col, pd.Grouper(key='datetime', freq=freq)])['_uuid']
+        .count()
+        .reset_index()
+        .rename(columns={'datetime': 'period', '_uuid': 'records'})
+    )
+    fig_effort = alt.Chart(effort_time).mark_bar().encode(
+        x=alt.X('period:T', title=f'Date ({time_agg})'),
+        y=alt.Y('records:Q', title='Number of Records', stack='zero'),
+        color=alt.Color(f'{loc_col}:N', title='Location', scale=loc_color_scale),
+        tooltip=[
+            alt.Tooltip('period:T', title='Period', format='%Y-%m-%d'),
+            alt.Tooltip(f'{loc_col}:N', title='Location'),
+            alt.Tooltip('records:Q', title='Records', format=',')
+        ]
+    ).properties(height=280)
+    st.altair_chart(fig_effort, width='stretch')
+
+# --- Life History Traits & IUCN Categories ---
+st.header('Life History Traits and IUCN Categories')
+
+iucn_order = ['CR', 'EN', 'VU', 'NT', 'LC', 'DD', 'NE']
+iucn_color_scale = alt.Scale(
+    domain=iucn_order,
+    range=[IUCN_PALETTE[s] for s in iucn_order]
+)
+
+# Precompute Size & Maturity Ratio (aligned with poster_generator_lang.py)
+mat_df = filtered_df.copy()
+mat_df['size_cm'] = np.nan
+is_shark = mat_df['Shark_or_Ray'] == 'Shark' if 'Shark_or_Ray' in mat_df.columns else pd.Series(False, index=mat_df.index)
+is_ray = mat_df['Shark_or_Ray'] == 'Ray' if 'Shark_or_Ray' in mat_df.columns else pd.Series(False, index=mat_df.index)
+
+if 'total_length' in mat_df.columns:
+    mat_df.loc[is_shark, 'size_cm'] = pd.to_numeric(mat_df.loc[is_shark, 'total_length'], errors='coerce')
+if 'disc_width' in mat_df.columns:
+    mat_df.loc[is_ray, 'size_cm'] = pd.to_numeric(mat_df.loc[is_ray, 'disc_width'], errors='coerce')
+
+lm_f = pd.to_numeric(mat_df.get('Female_size_at_maturity_cm_DW_TL', np.nan), errors='coerce')
+lm_m = pd.to_numeric(mat_df.get('Male_size_at_maturity_cm_DW_TL', np.nan), errors='coerce')
+lm_mean = pd.concat([lm_f, lm_m], axis=1).mean(axis=1)
+
+sex_series = mat_df['sex'] if 'sex' in mat_df.columns else pd.Series(np.nan, index=mat_df.index)
+mat_df['lm_cm'] = np.where(
+    sex_series == 'Female',
+    lm_f.fillna(lm_mean),
+    np.where(sex_series == 'Male', lm_m.fillna(lm_mean), lm_mean)
+)
+mat_df['maturity'] = mat_df['size_cm'] / mat_df['lm_cm']
+valid_mat_df = mat_df[(mat_df['maturity'] > 0) & (mat_df['maturity'] <= 3.0)].copy()
+
+# Full-width Size-Frequency Distribution vs. Size at Maturity (Sharks vs. Rays, Dual Y-Axis)
+with st.container(border=True):
+    st.subheader("Size-Frequency Distribution vs. Size at Maturity (Lm)")
+    st.caption(
+        "Frequency distribution of individual body size relative to published sex-specific size at maturity "
+        "(Total Length / Lm for sharks on the left axis; Disc Width / Lm for rays on the right axis). "
+        "Values below the vertical threshold of 1.0 represent immature individuals landed prior to reproductive maturity."
+    )
+
+    if valid_mat_df.empty:
+        st.info("No valid morphometric size-at-maturity measurements available.")
+    else:
+        bins = np.linspace(0, 2.5, 21)
+        bin_edges_left = bins[:-1]
+        bin_edges_right = bins[1:]
+        bin_centers = 0.5 * (bin_edges_left + bin_edges_right)
+        bin_labels = [f"{l:.2f}–{r:.2f}" for l, r in zip(bin_edges_left, bin_edges_right)]
+
+        shark_vals = valid_mat_df.loc[valid_mat_df['Shark_or_Ray'] == 'Shark', 'maturity'].values
+        ray_vals = valid_mat_df.loc[valid_mat_df['Shark_or_Ray'] == 'Ray', 'maturity'].values
+
+        s_counts, _ = np.histogram(shark_vals, bins=bins)
+        r_counts, _ = np.histogram(ray_vals, bins=bins)
+
+        hist_df = pd.DataFrame({
+            'bin_center': bin_centers,
+            'bin_left': bin_edges_left,
+            'bin_right': bin_edges_right,
+            'bin_range': bin_labels,
+            'Sharks': s_counts,
+            'Rays': r_counts,
+        })
+
+        shark_imm = (shark_vals < 1.0).mean() * 100 if len(shark_vals) > 0 else 0.0
+        ray_imm = (ray_vals < 1.0).mean() * 100 if len(ray_vals) > 0 else 0.0
+        st.markdown(
+            f"**Immature (< 1.0 Lm):** Sharks **{shark_imm:.1f}%** (n={len(shark_vals):,}) &nbsp;|&nbsp; "
+            f"Rays **{ray_imm:.1f}%** (n={len(ray_vals):,})"
+        )
+
+        base_x = alt.X('bin_center:Q', title='Maturity Ratio (Body Size / Lm)', scale=alt.Scale(domain=[0, 2.5]))
+
+        shark_bars = alt.Chart(hist_df).mark_bar(color='#0284c7', opacity=0.85, width=10).encode(
+            x=base_x,
+            xOffset=alt.value(-5),
+            y=alt.Y('Sharks:Q', title='Sharks (Individuals)', axis=alt.Axis(titleColor='#0284c7', labelColor='#0284c7')),
+            tooltip=[
+                alt.Tooltip('bin_range:N', title='Size / Lm Bin'),
+                alt.Tooltip('Sharks:Q', title='Sharks Count', format=',')
+            ]
+        )
+
+        ray_bars = alt.Chart(hist_df).mark_bar(color='#0d9488', opacity=0.85, width=10).encode(
+            x=base_x,
+            xOffset=alt.value(5),
+            y=alt.Y('Rays:Q', title='Rays (Individuals)', axis=alt.Axis(titleColor='#0d9488', labelColor='#0d9488')),
+            tooltip=[
+                alt.Tooltip('bin_range:N', title='Size / Lm Bin'),
+                alt.Tooltip('Rays:Q', title='Rays Count', format=',')
+            ]
+        )
+
+        lm_rule = alt.Chart(pd.DataFrame({'x': [1.0]})).mark_rule(
+            color='#0f172a', strokeDash=[6, 4], strokeWidth=2.5
+        ).encode(x='x:Q')
+
+        dual_size_chart = alt.layer(shark_bars, ray_bars, lm_rule).resolve_scale(
+            y='independent'
+        ).properties(height=300)
+        st.altair_chart(dual_size_chart, width='stretch')
+
+# Two-column detailed charts
+col_viz1, col_viz2 = st.columns(2)
+
+with col_viz1:
+    # 1. Top Landings by Species (Horizontal Bars colored by IUCN)
+    with st.container(border=True):
+        st.subheader("Top Landed Species by IUCN Status")
+        st.caption(
+            "Twelve most frequently recorded elasmobranch species ranked by total landing count and "
+            "color-coded by IUCN Red List conservation status (CR = Critically Endangered, EN = Endangered, "
+            "VU = Vulnerable, NT = Near Threatened, LC = Least Concern, DD/NE = Data Deficient/Not Evaluated)."
+        )
+        sp_counts = (
+            filtered_df.dropna(subset=['Scientific_name'])
+            .groupby(['Scientific_name', 'Red_List_Status'], dropna=False)['_uuid']
+            .count()
+            .reset_index()
+            .rename(columns={'_uuid': 'records'})
+        )
+        sp_counts['Red_List_Status'] = sp_counts['Red_List_Status'].fillna('NE')
+        top_sp = sp_counts.sort_values('records', ascending=False).head(12)
+
+        fig_species = alt.Chart(top_sp).mark_bar().encode(
+            y=alt.Y('Scientific_name:N', title=None, sort='-x', axis=alt.Axis(labelLimit=250)),
+            x=alt.X('records:Q', title='Number of Records'),
+            color=alt.Color('Red_List_Status:N', scale=iucn_color_scale, title='IUCN Status'),
+            tooltip=[
+                alt.Tooltip('Scientific_name:N', title='Species'),
+                alt.Tooltip('Red_List_Status:N', title='IUCN Status'),
+                alt.Tooltip('records:Q', title='Landings', format=',')
+            ]
+        ).properties(height=320)
+        st.altair_chart(fig_species, width='stretch')
+
+    # 2. Combined Maturity Ratio Distribution (Immature vs. Mature color split)
+    with st.container(border=True):
+        st.subheader("Overall Maturity Ratio Distribution")
+        st.caption(
+            "Pooled distribution of size-at-maturity ratios (Body Size / Lm) across all measured sharks and rays, "
+            "partitioned into immature juveniles (< 1.0, red) and mature adults (≥ 1.0, green)."
+        )
+        if valid_mat_df.empty:
+            st.info("No maturity measurements available.")
+        else:
+            valid_mat_df['stage'] = np.where(valid_mat_df['maturity'] < 1.0, 'Immature (< 1.0)', 'Mature (≥ 1.0)')
+            stage_scale = alt.Scale(domain=['Immature (< 1.0)', 'Mature (≥ 1.0)'], range=['#ef4444', '#10b981'])
+
+            fig_maturity = alt.Chart(valid_mat_df).mark_bar(stroke='white', strokeWidth=1).encode(
+                x=alt.X('maturity:Q', title='Maturity Ratio', bin=alt.Bin(extent=[0, 3], step=0.2)),
+                y=alt.Y('count():Q', title='Individuals'),
+                color=alt.Color('stage:N', scale=stage_scale, title='Maturity Stage'),
+                tooltip=[
+                    alt.Tooltip('stage:N', title='Stage'),
+                    alt.Tooltip('count():Q', title='Individuals', format=',')
+                ]
+            )
+            rule = alt.Chart(pd.DataFrame({'x': [1.0]})).mark_rule(color='black', strokeDash=[5, 4], size=2).encode(x='x:Q')
+            st.altair_chart((fig_maturity + rule).properties(height=280), width='stretch')
+
+    # 3. Fishing Gear Utilization (Grouped Sharks vs. Rays)
+    with st.container(border=True):
+        st.subheader('Fishing Gear Utilization (Sharks vs. Rays)')
+        st.caption(
+            "Number of landing records associated with each gear type, separated by sharks and rays. "
+            "Trips utilizing multiple gears contribute to each reported gear category."
+        )
+
+        gears = [
+            'gear_type/basket_traps', 'gear_type/hook_line', 'gear_type/spear_gun',
+            'gear_type/beach_seines', 'gear_type/ring_nets', 'gear_type/gill_nets_3',
+            'gear_type/gill_nets_6', 'gear_type/longline', 'gear_type/reef_seine_set_net',
+            'gear_type/drift_net'
+        ]
+
+        gear_rows = []
+        for g in gears:
+            if g in filtered_df.columns:
+                flag = pd.to_numeric(filtered_df[g], errors='coerce') == 1
+                total_cnt = int(flag.sum())
+                if total_cnt > 0:
+                    g_label = clean_label(g.replace('gear_type/', ''))
+                    for grp in ['Shark', 'Ray']:
+                        cnt = int((flag & (filtered_df['Shark_or_Ray'] == grp)).sum())
+                        gear_rows.append({'gear': g_label, 'group': grp, 'count': cnt, 'total': total_cnt})
+
+        if gear_rows:
+            gear_df = pd.DataFrame(gear_rows)
+            gear_order = (
+                gear_df[['gear', 'total']].drop_duplicates().sort_values('total', ascending=False)['gear'].tolist()
+            )
+            taxon_scale = alt.Scale(domain=['Shark', 'Ray'], range=['#0284c7', '#0d9488'])
+
+            fig_gear = alt.Chart(gear_df).mark_bar().encode(
+                y=alt.Y('gear:N', title=None, sort=gear_order),
+                yOffset=alt.YOffset('group:N'),
+                x=alt.X('count:Q', title='Number of Landings Involving Gear'),
+                color=alt.Color('group:N', scale=taxon_scale, title='Group'),
+                tooltip=[
+                    alt.Tooltip('gear:N', title='Gear Type'),
+                    alt.Tooltip('group:N', title='Group'),
+                    alt.Tooltip('count:Q', title='Landings', format=',')
+                ]
+            ).properties(height=300)
+            st.altair_chart(fig_gear, width='stretch')
+        else:
+            st.info("No specific gear flags recorded for the selected filters.")
+
+with col_viz2:
+    # 1. IUCN Red List Status Composition
+    with st.container(border=True):
+        st.subheader("IUCN Red List Status of Landings")
+        st.caption(
+            "Total number of individual elasmobranchs landed across each IUCN Red List threat category, "
+            "highlighting the proportion of catch composed of threatened species (CR, EN, and VU)."
+        )
+        counts_ser = filtered_df['Red_List_Status'].fillna('NE').value_counts()
+        iucn_status_df = pd.DataFrame({
+            'Red_List_Status': [s for s in iucn_order if counts_ser.get(s, 0) > 0],
+            'records': [int(counts_ser.get(s, 0)) for s in iucn_order if counts_ser.get(s, 0) > 0]
+        })
+
+        fig_IUCN = alt.Chart(iucn_status_df).mark_bar().encode(
+            x=alt.X('Red_List_Status:N', title='IUCN Red List Category', sort=iucn_order),
+            y=alt.Y('records:Q', title='Number of Landings'),
+            color=alt.Color('Red_List_Status:N', scale=iucn_color_scale, legend=alt.Legend(title="IUCN Status")),
+            tooltip=[
+                alt.Tooltip('Red_List_Status:N', title='IUCN Status'),
+                alt.Tooltip('records:Q', title='Landings', format=',')
+            ]
+        ).properties(height=320)
+        st.altair_chart(fig_IUCN, width='stretch')
+
+    # 2. Sex Ratio Distribution across Species
+    with st.container(border=True):
+        st.subheader('Sex Ratio Across Species')
+        st.caption(
+            "Frequency distribution of species-level female-to-male landing ratios (Females / Males) for "
+            "species with paired sex records. The vertical dashed line at 1.0 denotes 1:1 sex parity; "
+            "values above 1.0 indicate female-biased catches."
+        )
+
+        df_sex = filtered_df.dropna(subset=['Scientific_name', 'sex']).copy()
+        sex_norm = df_sex['sex'].astype(str).str.strip().str.lower()
+        females = df_sex[sex_norm.isin(['female', 'f', 'jike'])].groupby('Scientific_name').size()
+        males = df_sex[sex_norm.isin(['male', 'm', 'dume'])].groupby('Scientific_name').size()
+
+        sex_ratio = (females / males).replace([np.inf, -np.inf], np.nan).dropna()
+        sex_ratio = sex_ratio[(sex_ratio >= 0) & (sex_ratio <= 3.0)].reset_index(name='ratio')
+
+        if sex_ratio.empty:
+            st.info("Insufficient male/female paired records to compute species sex ratios.")
+        else:
+            fig_sex_ratio = alt.Chart(sex_ratio).mark_bar(
+                color='#ec4899', stroke='white', strokeWidth=1
+            ).encode(
+                x=alt.X('ratio:Q', title='Sex Ratio (Female / Male)', bin=alt.Bin(extent=[0, 3], step=0.2)),
+                y=alt.Y('count():Q', title='Number of Species'),
+                tooltip=[
+                    alt.Tooltip('count():Q', title='Number of Species', format=',')
+                ]
+            )
+            parity_line = alt.Chart(pd.DataFrame({'x': [1.0]})).mark_rule(
+                color='black', strokeDash=[5, 4], size=2
+            ).encode(x='x:Q')
+            st.altair_chart((fig_sex_ratio + parity_line).properties(height=280), width='stretch')
+
+    # 3. Targeted vs. Bycatch Donut Chart
+    with st.container(border=True):
+        st.subheader('Targeted vs. Bycatch')
+        st.caption(
+            "Proportion of recorded elasmobranch landings reported as intentionally targeted versus "
+            "incidental bycatch during fishing operations."
+        )
+
+        if 'targeted' in filtered_df.columns and not filtered_df['targeted'].dropna().empty:
+            raw_series = filtered_df['targeted'].dropna().astype(str).str.strip().str.lower()
+            label_map = {
+                'yes': 'Targeted',
+                '1': 'Targeted',
+                'true': 'Targeted',
+                'targeted': 'Targeted',
+                'no': 'Bycatch',
+                '0': 'Bycatch',
+                'false': 'Bycatch',
+                'bycatch': 'Bycatch',
+            }
+            mapped = raw_series.map(label_map).fillna(raw_series.apply(clean_label))
+
+            targeted_counts = mapped.value_counts().reset_index()
+            targeted_counts.columns = ['label', 'count']
+            total_t = int(targeted_counts['count'].sum())
+            targeted_counts['pct'] = (targeted_counts['count'] / total_t * 100).round(1)
+
+            palette_map = {'Targeted': '#f59e0b', 'Bycatch': '#0284c7'}
+            fallback_colors = ['#64748b', '#94a3b8', '#cbd5e1']
+            domain = targeted_counts['label'].tolist()
+            range_colors = [
+                palette_map.get(lbl, fallback_colors[i % len(fallback_colors)])
+                for i, lbl in enumerate(domain)
+            ]
+
+            donut = alt.Chart(targeted_counts).mark_arc(
+                innerRadius=65, outerRadius=115, stroke='white', strokeWidth=2
+            ).encode(
+                theta=alt.Theta('count:Q', stack=True),
+                color=alt.Color(
+                    'label:N',
+                    scale=alt.Scale(domain=domain, range=range_colors),
+                    title='Catch Intent'
+                ),
+                tooltip=[
+                    alt.Tooltip('label:N', title='Intent'),
+                    alt.Tooltip('count:Q', title='Records', format=','),
+                    alt.Tooltip('pct:Q', title='Share (%)', format='.1f')
+                ]
+            )
+
+            center_text = alt.Chart(pd.DataFrame({'text': [f"Total: {total_t:,}"]})).mark_text(
+                size=15, fontWeight='bold', color='#1e293b'
+            ).encode(text='text:N')
+
+            st.altair_chart(alt.layer(donut, center_text).properties(height=300), width='stretch')
+        else:
+            st.info("No targeted/bycatch records available.")
+
+st.sidebar.markdown("---")
+st.sidebar.info(
+    "Data collected with KoboToolbox at landing sites in Tanzania and updated every 10 days. "
+    "Raw data can be found at https://zenodo.org/records/15229813"
+)
