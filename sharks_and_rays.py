@@ -413,7 +413,12 @@ with row1_col1:
         top_sp = sp_counts.sort_values('records', ascending=False).head(12)
 
         fig_species = alt.Chart(top_sp).mark_bar().encode(
-            y=alt.Y('Scientific_name:N', title=None, sort='-x', axis=alt.Axis(labelLimit=250)),
+            y=alt.Y(
+                'Scientific_name:N',
+                title=None,
+                sort='-x',
+                axis=alt.Axis(labelLimit=250, labelOverlap=False)
+            ),
             x=alt.X('records:Q', title='Number of Records'),
             color=alt.Color('Red_List_Status:N', scale=iucn_color_scale, title='IUCN Status'),
             tooltip=[
