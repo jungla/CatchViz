@@ -72,19 +72,8 @@ st.markdown("""
         color: #742a2a;
     }
 
-    /* Hide Quick Camera tab bar on desktop; show only clean file uploader */
-    @media (min-width: 641px) {
-        [data-testid="stTabs"] [role="tablist"],
-        [data-testid="stTabs"] [role="tabpanel"]:nth-of-type(2) {
-            display: none !important;
-        }
-    }
-
     /* Mobile-only adjustments (does not affect desktop) */
     @media (max-width: 640px) {
-        .desktop-upload-header {
-            display: none !important;
-        }
         .block-container {
             padding-top: 1rem !important;
             padding-left: 0.75rem !important;
@@ -215,6 +204,15 @@ class ElasmobranchClassifier:
         }
 
 
+def is_mobile_client() -> bool:
+    """Detect mobile browsers from request User-Agent (server-side, no extra deps)."""
+    try:
+        ua = (st.context.headers.get("User-Agent") or "").lower()
+        return any(tok in ua for tok in ("iphone", "android", "mobile", "ipad"))
+    except Exception:
+        return False
+
+
 def open_mobile_safe_image(raw_bytes: bytes) -> Image.Image:
     """Decode large phone photos safely with draft downsampling and EXIF auto-rotation."""
     img = Image.open(io.BytesIO(raw_bytes))
@@ -286,13 +284,17 @@ def main():
 
     # Main responsive layout (2 columns on desktop; auto-stacks on mobile)
     col_input, col_results = st.columns([1, 1], gap="large")
+    mobile = is_mobile_client()
 
     images_pil: List[Image.Image] = []
     with col_input:
-        st.markdown('<h3 class="desktop-upload-header">📁 Upload Specimen Photo(s)</h3>', unsafe_allow_html=True)
-        tab_upload, tab_camera = st.tabs(["📁 Upload / Gallery", "📷 Quick Camera"])
-
-        with tab_upload:
+        if mobile:
+            st.subheader("📷 Take Specimen Photo")
+            cam_photo = st.camera_input("Take a photo of the specimen")
+            if cam_photo:
+                images_pil.append(open_mobile_safe_image(cam_photo.getvalue()))
+        else:
+            st.subheader("📁 Upload Specimen Photo(s)")
             uploaded_files = st.file_uploader(
                 "Select 1 or more photos of the specimen:",
                 type=["jpg", "jpeg", "png", "webp"],
@@ -302,11 +304,6 @@ def main():
                 for f in uploaded_files:
                     images_pil.append(open_mobile_safe_image(f.getvalue()))
 
-        with tab_camera:
-            cam_photo = st.camera_input("Take a photo of the specimen")
-            if cam_photo and not images_pil:
-                images_pil.append(open_mobile_safe_image(cam_photo.getvalue()))
-
         if images_pil:
             with st.expander(f"Preview {len(images_pil)} selected photo(s)", expanded=(len(images_pil) <= 2)):
                 thumb_cols = st.columns(min(len(images_pil), 2))
@@ -314,7 +311,10 @@ def main():
                     with thumb_cols[idx % 2]:
                         st.image(img, caption=f"Photo #{idx + 1}", use_container_width=True)
         else:
-            st.info("👆 Upload specimen photo(s) above to begin identification.")
+            if mobile:
+                st.info("📷 Take a photo above to begin identification.")
+            else:
+                st.info("👆 Upload specimen photo(s) above to begin identification.")
 
     with col_results:
         st.subheader("📊 Identification Results")
