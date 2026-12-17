@@ -72,8 +72,19 @@ st.markdown("""
         color: #742a2a;
     }
 
+    /* Hide Quick Camera tab bar on desktop; show only clean file uploader */
+    @media (min-width: 641px) {
+        [data-testid="stTabs"] [role="tablist"],
+        [data-testid="stTabs"] [role="tabpanel"]:nth-of-type(2) {
+            display: none !important;
+        }
+    }
+
     /* Mobile-only adjustments (does not affect desktop) */
     @media (max-width: 640px) {
+        .desktop-upload-header {
+            display: none !important;
+        }
         .block-container {
             padding-top: 1rem !important;
             padding-left: 0.75rem !important;
@@ -278,6 +289,7 @@ def main():
 
     images_pil: List[Image.Image] = []
     with col_input:
+        st.markdown('<h3 class="desktop-upload-header">📁 Upload Specimen Photo(s)</h3>', unsafe_allow_html=True)
         tab_upload, tab_camera = st.tabs(["📁 Upload / Gallery", "📷 Quick Camera"])
 
         with tab_upload:
@@ -302,7 +314,7 @@ def main():
                     with thumb_cols[idx % 2]:
                         st.image(img, caption=f"Photo #{idx + 1}", use_container_width=True)
         else:
-            st.info("👆 Upload photos or use Quick Camera above to begin identification.")
+            st.info("👆 Upload specimen photo(s) above to begin identification.")
 
     with col_results:
         st.subheader("📊 Identification Results")
