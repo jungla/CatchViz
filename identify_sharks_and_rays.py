@@ -75,7 +75,7 @@ st.markdown("""
     /* Mobile-only adjustments (does not affect desktop) */
     @media (max-width: 640px) {
         .block-container {
-            padding-top: 1rem !important;
+            padding-top: 3.5rem !important;
             padding-left: 0.75rem !important;
             padding-right: 0.75rem !important;
             padding-bottom: 2rem !important;
