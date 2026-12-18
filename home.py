@@ -1,3 +1,5 @@
+import hmac
+import os
 import streamlit as st
 
 st.set_page_config(
@@ -28,9 +30,40 @@ program_geographies_page = st.Page("program_geographies.py", title="Program Geog
 poster_page = st.Page("export_poster_page.py", title="Generate Poster Report", icon="📜")
 
 
-pg = st.navigation({
+def unlock_private_section():
+    st.title("🔒 Restricted Section")
+    expected_password = os.environ.get("PRIVATE_SECTION_PASSWORD", "")
+    if not expected_password:
+        st.error("Restricted section password is not configured (missing `PRIVATE_SECTION_PASSWORD` environment variable).")
+        return
+
+    with st.form("private_section_login"):
+        password = st.text_input("Enter password to unlock Restricted pages:", type="password")
+        submitted = st.form_submit_button("Unlock")
+
+    if submitted:
+        if hmac.compare_digest(password, expected_password):
+            st.session_state["private_unlocked"] = True
+            st.rerun()
+        else:
+            st.error("Incorrect password.")
+
+
+pages = {
     "Program Management": [program_geographies_page],
     "Field Activities": [restoration_page, bony_page, shark_page, fpm_page],
-    "Tools": [protected_species_page, id_shark_page, poster_page]
-}, position="sidebar", expanded=True)
+    "Tools": [protected_species_page, id_shark_page, poster_page],
+}
+
+if st.session_state.get("private_unlocked", False):
+    csg_page = st.Page("credit_and_savings.py", title="Credit and Savings Groups", icon="💰")
+    pages["Restricted"] = [csg_page]
+    if st.sidebar.button("🔓 Lock Restricted Section"):
+        st.session_state["private_unlocked"] = False
+        st.rerun()
+else:
+    unlock_page = st.Page(unlock_private_section, title="Unlock Restricted", icon="🔒")
+    pages["Restricted"] = [unlock_page]
+
+pg = st.navigation(pages, position="sidebar", expanded=True)
 pg.run()
