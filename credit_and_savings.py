@@ -68,6 +68,45 @@ def format_tzs(value: float) -> str:
     return f"{sign}TSh {abs(value):,.0f}"
 
 
+def format_tzs_compact(value: float) -> str:
+    """Compact TZS formatting for KPI cards (e.g. TSh 28.5M, TSh 450K)."""
+    if pd.isna(value):
+        return "TSh 0"
+    sign = "-" if value < 0 else ""
+    v = abs(value)
+    if v >= 1_000_000_000:
+        return f"{sign}TSh {v / 1_000_000_000:.2f}B"
+    if v >= 1_000_000:
+        return f"{sign}TSh {v / 1_000_000:.2f}M"
+    if v >= 10_000:
+        return f"{sign}TSh {v / 1_000:.0f}K"
+    return f"{sign}TSh {v:,.0f}"
+
+
+def is_fishery_livelihood(val: str) -> bool:
+    """Return True if a member's Primary Livelihood is fishery/marine dependent."""
+    s = str(val).strip().lower()
+    return any(k in s for k in ("fisher", "marine"))
+
+
+def classify_loan_purpose(reason: str) -> str:
+    """Classify a loan reason into Alternative / Non-Fishing vs Fishing-Related.
+
+    Seaweed farming/products and fish processing/trading are explicitly treated
+    as alternative livelihoods to extractive fishing.
+    """
+    s = str(reason).strip().lower()
+    if not s or s in ("nan", "none"):
+        return "Unspecified"
+    # Seaweed farming/processing and fish processing/trading count as alternatives to fishing
+    if any(k in s for k in ("seaweed", "processing", "drying", "smoking", "trading", "value add")):
+        return "Alternative / Non-Fishing"
+    # Direct extractive fishing activities
+    if any(k in s for k in ("fishing", "fisher", "fishery", "boat", "vessel", "net", "gear", "hook", "trap")):
+        return "Fishing-Related"
+    return "Alternative / Non-Fishing"
+
+
 # ---------------------------------------------------------------------------
 # Data loading (Service Account env var OR public CSV export URL)
 # ---------------------------------------------------------------------------
@@ -152,6 +191,48 @@ def load_csg_data(sheet_id: str) -> dict[str, pd.DataFrame]:
         deposits["Deposit Amount_num"] = parse_tzs(deposits["Deposit Amount"])
     if "Date" in deposits.columns:
         deposits["Date_dt"] = deposits["Date"].apply(parse_mixed_date)
+
+    # --- Allocate all post-loan deposits to repaying each member's latest loan ---
+    if (
+        not deposits.empty
+        and "Member ID" in deposits.columns
+        and "Date_dt" in deposits.columns
+        and "Deposit Amount_num" in deposits.columns
+        and "Date LL_dt" in users.columns
+    ):
+        dep_for_repay = deposits[["Member ID", "Date_dt", "Deposit Amount_num"]].merge(
+            users[["Member ID", "Date LL_dt"]].drop_duplicates(subset=["Member ID"]),
+            on="Member ID",
+            how="inner",
+        )
+        post_loan_sum = (
+            dep_for_repay[dep_for_repay["Date LL_dt"].notna() & (dep_for_repay["Date_dt"] > dep_for_repay["Date LL_dt"])]
+            .groupby("Member ID", as_index=False)["Deposit Amount_num"]
+            .sum()
+            .rename(columns={"Deposit Amount_num": "Post_Loan_Repaid"})
+        )
+        users = users.merge(post_loan_sum, on="Member ID", how="left")
+    else:
+        users["Post_Loan_Repaid"] = 0.0
+
+    users["Post_Loan_Repaid"] = users["Post_Loan_Repaid"].fillna(0.0)
+    has_dated_loan = (users.get("Latest Loan_num", pd.Series(0.0, index=users.index)).fillna(0) > 0) & users["Date LL_dt"].notna()
+    users["Loan_Repaid_num"] = np.where(
+        has_dated_loan,
+        np.minimum(users["Latest Loan_num"].fillna(0.0), users["Post_Loan_Repaid"]),
+        0.0,
+    )
+    users["Unpaid_Loan_num"] = np.where(
+        has_dated_loan,
+        np.maximum(0.0, users["Latest Loan_num"].fillna(0.0) - users["Post_Loan_Repaid"]),
+        np.where(users["Balance_num"].fillna(0.0) < 0, -users["Balance_num"].fillna(0.0), 0.0),
+    )
+    users["True_Repayment_Pct"] = np.where(
+        has_dated_loan & (users["Latest Loan_num"].fillna(0) > 0),
+        (users["Loan_Repaid_num"] / users["Latest Loan_num"] * 100.0).clip(0.0, 100.0),
+        np.nan,
+    )
+    users["Has_Unpaid_Loan"] = users["Unpaid_Loan_num"] > 0
 
     # --- Clean Loans ---
     loans = raw["Loans"].copy()
@@ -317,26 +398,37 @@ female_count = int((f_users["Gender"] == "F").sum())
 female_pct = (female_count / total_members * 100) if total_members else 0.0
 total_deposited = f_users["Amount Deposited_num"].sum(min_count=1)
 total_loaned = f_users["Amount Loaned_num"].sum(min_count=1)
-standing_loans = int(f_users["Has Standing Loan"].sum())
-avg_repayment = f_users["Repayment Rate_pct"].mean()
+standing_loans = int(f_users["Has_Unpaid_Loan"].sum())
 
-c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("Total Members", f"{total_members:,}", f"{female_pct:.1f}% Female")
-c2.metric("Total Deposited", format_tzs(total_deposited))
-c3.metric("Total Loaned", format_tzs(total_loaned))
-c4.metric("Standing Loans", f"{standing_loans:,}", f"{(standing_loans / total_members * 100):.1f}% of members")
-c5.metric(
-    "Avg Repayment Rate",
-    f"{avg_repayment:.1f}%" if pd.notna(avg_repayment) else "N/A",
+c1, c2, c3 = st.columns(3)
+c1.metric(
+    "Total Members",
+    f"{total_members:,}",
+    f"{female_pct:.1f}% Female",
+    delta_color="off",
+)
+c2.metric(
+    "Total Deposited",
+    format_tzs_compact(total_deposited),
+    help=f"Exact total: {format_tzs(total_deposited)}",
+)
+c3.metric(
+    "Total Loaned",
+    format_tzs_compact(total_loaned),
+    f"{standing_loans:,} standing loans ({(standing_loans / total_members * 100):.1f}% of members)",
+    delta_color="off",
+    help=f"Exact total: {format_tzs(total_loaned)}",
 )
 st.markdown("---")
 
 # ---------------------------------------------------------------------------
 # Tabs
 # ---------------------------------------------------------------------------
-tab_overview, tab_demo, tab_tx, tab_bank, tab_registry = st.tabs(
+tab_overview, tab_risk, tab_purpose, tab_demo, tab_tx, tab_bank, tab_registry = st.tabs(
     [
         "📊 Overview & Groups",
+        "⚠️ Default & PAR",
+        "🌱 Loan Purpose & Diversification",
         "👥 Member Demographics",
         "💰 Deposits & Loans",
         "🏦 Bank Accounts",
@@ -357,8 +449,8 @@ with tab_overview:
             Total_Deposited=("Amount Deposited_num", "sum"),
             Total_Loaned=("Amount Loaned_num", "sum"),
             Net_Balance=("Balance_num", "sum"),
-            Standing_Loans=("Has Standing Loan", "sum"),
-            Avg_Repayment=("Repayment Rate_pct", "mean"),
+            Standing_Loans=("Has_Unpaid_Loan", "sum"),
+            Avg_Repayment=("True_Repayment_Pct", "mean"),
         )
         .sort_values("Total_Deposited", ascending=False)
     )
@@ -387,6 +479,10 @@ with tab_overview:
         )
         fig_fin.update_layout(xaxis_tickangle=-35, legend_title_text="")
         st.plotly_chart(fig_fin, use_container_width=True)
+        st.caption(
+            "Compares cumulative member deposits (teal) against total loans issued (coral) for each group. "
+            "Groups where loans exceed deposits are actively lending from pooled seed capital or revolving funds."
+        )
 
     with col_b:
         gender_long = group_summary[["Group Name", "Female", "Male"]].melt(
@@ -407,6 +503,10 @@ with tab_overview:
         )
         fig_gen.update_layout(xaxis_tickangle=-35, legend_title_text="")
         st.plotly_chart(fig_gen, use_container_width=True)
+        st.caption(
+            "Shows total membership size per group split by female and male participants, "
+            "highlighting group scale and women's participation across villages."
+        )
 
     st.subheader("Group Summary Table")
     display_group = group_summary.copy()
@@ -426,7 +526,638 @@ with tab_overview:
     )
     st.dataframe(display_group, use_container_width=True, hide_index=True)
 
-# ==================== TAB 2: MEMBER DEMOGRAPHICS ====================
+# ==================== TAB 2: DEFAULT & PORTFOLIO RISK (PAR) ====================
+with tab_risk:
+    st.subheader("Loan Default & Portfolio at Risk (PAR) by Group")
+    st.caption(
+        "Every deposit made **after** a member's latest loan date (`Date LL`) is allocated to repaying that loan. "
+        "A loan is classified as **Default (Overdue)** once `Date LL` is older than the loan term and "
+        "unpaid principal (`Latest Loan − Post-Loan Payments`) remains above zero. "
+        "**PAR** is the overdue unpaid principal divided by total active unpaid loan principal."
+    )
+
+    ctrl1, ctrl2, ctrl3 = st.columns(3)
+    with ctrl1:
+        loan_term_days = st.slider(
+            "Loan Term (days):",
+            min_value=30,
+            max_value=365,
+            value=90,
+            step=15,
+            key="csg_loan_term_days",
+        )
+    with ctrl2:
+        inactivity_days = st.slider(
+            "Inactivity Alert Threshold (days):",
+            min_value=15,
+            max_value=180,
+            value=60,
+            step=15,
+            key="csg_inactivity_days",
+            help="Flags non-matured unpaid loans with no repayment deposit recorded in this many days.",
+        )
+    with ctrl3:
+        ref_date_input = st.date_input(
+            "Reference Date:",
+            value=pd.Timestamp.today().date(),
+            key="csg_ref_date",
+        )
+    ref_ts = pd.Timestamp(ref_date_input)
+
+    # Allocate all deposits strictly after Date LL and up to Reference Date toward repaying the latest loan
+    risk_df = f_users.drop(columns=["Post_Loan_Repaid"], errors="ignore").copy()
+    if not deposits_df.empty and "Date_dt" in deposits_df.columns and "Deposit Amount_num" in deposits_df.columns:
+        dep_joined = deposits_df[["Member ID", "Date_dt", "Deposit Amount_num"]].merge(
+            risk_df[["Member ID", "Date LL_dt"]].drop_duplicates(subset=["Member ID"]),
+            on="Member ID",
+            how="inner",
+        )
+        post_dep = (
+            dep_joined[
+                dep_joined["Date LL_dt"].notna()
+                & (dep_joined["Date_dt"] > dep_joined["Date LL_dt"])
+                & (dep_joined["Date_dt"] <= ref_ts)
+            ]
+            .groupby("Member ID", as_index=False)
+            .agg(
+                Post_Loan_Repaid=("Deposit Amount_num", "sum"),
+                Last_Repayment_dt=("Date_dt", "max"),
+            )
+        )
+        risk_df = risk_df.merge(post_dep, on="Member ID", how="left")
+    else:
+        risk_df["Post_Loan_Repaid"] = 0.0
+        risk_df["Last_Repayment_dt"] = pd.NaT
+
+    risk_df["Post_Loan_Repaid"] = risk_df["Post_Loan_Repaid"].fillna(0.0)
+    risk_df["Days_Since_Loan"] = (ref_ts - risk_df["Date LL_dt"]).dt.days
+    risk_df["Days_Since_Repayment"] = (ref_ts - risk_df["Last_Repayment_dt"]).dt.days
+
+    # Only consider loans already disbursed on or before ref_ts
+    has_dated_loan = (
+        (risk_df["Latest Loan_num"].fillna(0) > 0)
+        & risk_df["Date LL_dt"].notna()
+        & (risk_df["Date LL_dt"] <= ref_ts)
+    )
+    risk_df["Loan_Repaid_Capped"] = np.where(
+        has_dated_loan,
+        np.minimum(risk_df["Latest Loan_num"].fillna(0.0), risk_df["Post_Loan_Repaid"]),
+        0.0,
+    )
+    risk_df["Unpaid_Balance"] = np.where(
+        has_dated_loan,
+        np.maximum(0.0, risk_df["Latest Loan_num"].fillna(0.0) - risk_df["Post_Loan_Repaid"]),
+        np.where(
+            risk_df["Date LL_dt"].isna() & (risk_df["Balance_num"].fillna(0.0) < 0),
+            -risk_df["Balance_num"].fillna(0.0),
+            0.0,
+        ),
+    )
+    risk_df["Has_Active_Unpaid_Loan"] = risk_df["Unpaid_Balance"] > 0
+    risk_df["Is_Matured"] = has_dated_loan & (risk_df["Days_Since_Loan"] >= loan_term_days)
+    risk_df["Is_Default"] = risk_df["Is_Matured"] & risk_df["Has_Active_Unpaid_Loan"]
+    risk_df["Days_Overdue"] = np.where(
+        risk_df["Is_Default"],
+        (risk_df["Days_Since_Loan"] - loan_term_days).clip(lower=0),
+        np.nan,
+    )
+    risk_df["Is_Legacy_Loan"] = (
+        risk_df["Has_Active_Unpaid_Loan"]
+        & risk_df["Date LL_dt"].isna()
+        & (risk_df["Initial Loan_num"].fillna(0) > 0)
+    )
+    no_repayment_yet = risk_df["Last_Repayment_dt"].isna()
+    risk_df["Is_Inactive_At_Risk"] = (
+        risk_df["Has_Active_Unpaid_Loan"]
+        & (~risk_df["Is_Default"])
+        & (~risk_df["Is_Legacy_Loan"])
+        & (
+            (no_repayment_yet & (risk_df["Days_Since_Loan"] >= inactivity_days))
+            | (risk_df["Days_Since_Repayment"] >= inactivity_days)
+        )
+    )
+    risk_df["Post_Loan_Repay_Pct"] = np.where(
+        has_dated_loan & (risk_df["Latest Loan_num"] > 0),
+        (risk_df["Loan_Repaid_Capped"] / risk_df["Latest Loan_num"] * 100.0).clip(0.0, 100.0),
+        np.nan,
+    )
+
+    risk_df["Risk Status"] = np.select(
+        [
+            risk_df["Is_Default"],
+            risk_df["Is_Legacy_Loan"],
+            risk_df["Is_Inactive_At_Risk"],
+            risk_df["Has_Active_Unpaid_Loan"],
+        ],
+        [
+            f"Default (>{loan_term_days}d)",
+            "Legacy Loan (No Date)",
+            f"At Risk (Inactive ≥{inactivity_days}d)",
+            "Current Unpaid Loan",
+        ],
+        default="Cleared / No Loan",
+    )
+
+    # --- Portfolio-level KPIs ---
+    matured_count = int(risk_df["Is_Matured"].sum())
+    default_count = int(risk_df["Is_Default"].sum())
+    borrower_default_rate = (default_count / matured_count * 100) if matured_count > 0 else np.nan
+
+    total_outstanding = risk_df.loc[risk_df["Has_Active_Unpaid_Loan"], "Unpaid_Balance"].sum()
+    overdue_balance = risk_df.loc[risk_df["Is_Default"], "Unpaid_Balance"].sum()
+    matured_principal = risk_df.loc[risk_df["Is_Matured"], "Latest Loan_num"].sum()
+
+    par_pct = (overdue_balance / total_outstanding * 100) if total_outstanding > 0 else np.nan
+    matured_val_default_pct = (overdue_balance / matured_principal * 100) if matured_principal > 0 else np.nan
+    inactive_count = int(risk_df["Is_Inactive_At_Risk"].sum())
+
+    rk1, rk2, rk3 = st.columns(3)
+    rk1.metric(
+        f"PAR-{loan_term_days}",
+        f"{par_pct:.1f}%" if pd.notna(par_pct) else "N/A",
+        f"{format_tzs_compact(overdue_balance)} of {format_tzs_compact(total_outstanding)} overdue",
+        delta_color="off",
+        help=(
+            f"Overdue unpaid principal ({format_tzs(overdue_balance)}) divided by "
+            f"total active unpaid loan principal ({format_tzs(total_outstanding)})."
+        ),
+    )
+    rk2.metric(
+        "Borrower Default Rate",
+        f"{borrower_default_rate:.1f}%" if pd.notna(borrower_default_rate) else "N/A",
+        f"{default_count:,} of {matured_count:,} matured borrowers",
+        delta_color="off",
+        help="Share of matured borrowers (past loan term) whose post-loan payments have not yet covered their latest loan.",
+    )
+    rk3.metric(
+        f"At Risk (Inactive ≥{inactivity_days}d)",
+        f"{inactive_count:,}",
+        "non-matured unpaid loans",
+        delta_color="off",
+        help="Non-matured unpaid loans with no post-loan repayment deposit recorded for at least the inactivity threshold.",
+    )
+
+    st.markdown("---")
+
+    # --- Per-Group Risk Summary ---
+    risk_df["_standing_outstanding"] = np.where(risk_df["Has_Active_Unpaid_Loan"], risk_df["Unpaid_Balance"], 0.0)
+    risk_df["_overdue_balance"] = np.where(risk_df["Is_Default"], risk_df["Unpaid_Balance"], 0.0)
+    risk_df["_matured_principal"] = np.where(risk_df["Is_Matured"], risk_df["Latest Loan_num"].fillna(0.0), 0.0)
+    risk_df["_matured_repay_pct"] = np.where(risk_df["Is_Matured"], risk_df["Post_Loan_Repay_Pct"], np.nan)
+
+    grp_risk = risk_df.groupby(["Village Name", "Group Name"], as_index=False).agg(
+        Standing_Loans=("Has_Active_Unpaid_Loan", "sum"),
+        Matured_Borrowers=("Is_Matured", "sum"),
+        Defaulted_Borrowers=("Is_Default", "sum"),
+        Total_Outstanding=("_standing_outstanding", "sum"),
+        Overdue_Balance=("_overdue_balance", "sum"),
+        Matured_Principal=("_matured_principal", "sum"),
+        At_Risk_Inactive=("Is_Inactive_At_Risk", "sum"),
+        Avg_Days_Overdue=("Days_Overdue", "mean"),
+        Avg_Post_Loan_Repaid_Pct=("_matured_repay_pct", "mean"),
+    )
+    grp_risk["Borrower_Default_Rate_Pct"] = np.where(
+        grp_risk["Matured_Borrowers"] > 0,
+        grp_risk["Defaulted_Borrowers"] / grp_risk["Matured_Borrowers"] * 100,
+        np.nan,
+    )
+    grp_risk["PAR_Pct"] = np.where(
+        grp_risk["Total_Outstanding"] > 0,
+        grp_risk["Overdue_Balance"] / grp_risk["Total_Outstanding"] * 100,
+        np.nan,
+    )
+    grp_risk["Matured_Value_Default_Pct"] = np.where(
+        grp_risk["Matured_Principal"] > 0,
+        grp_risk["Overdue_Balance"] / grp_risk["Matured_Principal"] * 100,
+        np.nan,
+    )
+    grp_risk = grp_risk.sort_values(["PAR_Pct", "Overdue_Balance"], ascending=[False, False], na_position="last")
+
+    rc1, rc2 = st.columns(2)
+
+    with rc1:
+        rate_plot_df = grp_risk[["Group Name", "PAR_Pct", "Borrower_Default_Rate_Pct"]].melt(
+            id_vars="Group Name",
+            value_vars=["PAR_Pct", "Borrower_Default_Rate_Pct"],
+            var_name="Metric",
+            value_name="Rate (%)",
+        )
+        rate_plot_df["Metric"] = rate_plot_df["Metric"].replace(
+            {
+                "PAR_Pct": f"PAR-{loan_term_days} (%)",
+                "Borrower_Default_Rate_Pct": "Borrower Default Rate (%)",
+            }
+        )
+        fig_par = px.bar(
+            rate_plot_df.dropna(subset=["Rate (%)"]),
+            x="Group Name",
+            y="Rate (%)",
+            color="Metric",
+            barmode="group",
+            title=f"PAR-{loan_term_days} & Borrower Default Rate by Group (%)",
+            color_discrete_map={
+                f"PAR-{loan_term_days} (%)": "#D62828",
+                "Borrower Default Rate (%)": "#F77F00",
+            },
+        )
+        fig_par.update_layout(xaxis_tickangle=-35, yaxis_range=[0, 105], legend_title_text="")
+        st.plotly_chart(fig_par, use_container_width=True)
+        st.caption(
+            f"**PAR-{loan_term_days}** (red) measures the share of outstanding loan *value* overdue past {loan_term_days} days, "
+            "while **Borrower Default Rate** (orange) measures the share of matured *borrowers* still in debt. "
+            "When PAR exceeds the borrower rate, larger loans are disproportionately overdue."
+        )
+
+    with rc2:
+        active_risk = risk_df[risk_df["Has_Active_Unpaid_Loan"]].copy()
+        if not active_risk.empty:
+            port_by_grp = (
+                active_risk.groupby(["Group Name", "Risk Status"], as_index=False)["Unpaid_Balance"]
+                .sum()
+            )
+            fig_port = px.bar(
+                port_by_grp,
+                x="Group Name",
+                y="Unpaid_Balance",
+                color="Risk Status",
+                barmode="stack",
+                title="Outstanding Loan Portfolio by Risk Status & Group (TZS)",
+                labels={"Unpaid_Balance": "Unpaid Loan Principal (TZS)"},
+                color_discrete_map={
+                    f"Default (>{loan_term_days}d)": "#D62828",
+                    "Legacy Loan (No Date)": "#6D597A",
+                    f"At Risk (Inactive ≥{inactivity_days}d)": "#F77F00",
+                    "Current Unpaid Loan": "#2A9D8F",
+                },
+            )
+            fig_port.update_layout(xaxis_tickangle=-35, legend_title_text="")
+            st.plotly_chart(fig_port, use_container_width=True)
+            st.caption(
+                "Breaks down each group's total unpaid loan balance (TZS) by risk tier. "
+                "This shows where the largest monetary exposure is concentrated—even if a group has a low default percentage."
+            )
+        else:
+            st.info("No standing loans for the selected filters.")
+
+    st.subheader("Per-Group Default & PAR Summary")
+    disp_risk = grp_risk[
+        [
+            "Village Name",
+            "Group Name",
+            "Standing_Loans",
+            "Matured_Borrowers",
+            "Defaulted_Borrowers",
+            "Borrower_Default_Rate_Pct",
+            "Total_Outstanding",
+            "Overdue_Balance",
+            "PAR_Pct",
+            "Matured_Value_Default_Pct",
+            "Avg_Days_Overdue",
+            "Avg_Post_Loan_Repaid_Pct",
+        ]
+    ].copy()
+    disp_risk["Borrower_Default_Rate_Pct"] = disp_risk["Borrower_Default_Rate_Pct"].apply(
+        lambda v: f"{v:.1f}%" if pd.notna(v) else "No Matured"
+    )
+    disp_risk["PAR_Pct"] = disp_risk["PAR_Pct"].apply(lambda v: f"{v:.1f}%" if pd.notna(v) else "0.0%")
+    disp_risk["Matured_Value_Default_Pct"] = disp_risk["Matured_Value_Default_Pct"].apply(
+        lambda v: f"{v:.1f}%" if pd.notna(v) else "No Matured"
+    )
+    disp_risk["Total_Outstanding"] = disp_risk["Total_Outstanding"].apply(format_tzs)
+    disp_risk["Overdue_Balance"] = disp_risk["Overdue_Balance"].apply(format_tzs)
+    disp_risk["Avg_Days_Overdue"] = disp_risk["Avg_Days_Overdue"].apply(
+        lambda v: f"{v:.0f} d" if pd.notna(v) else "—"
+    )
+    disp_risk["Avg_Post_Loan_Repaid_Pct"] = disp_risk["Avg_Post_Loan_Repaid_Pct"].apply(
+        lambda v: f"{v:.1f}%" if pd.notna(v) else "—"
+    )
+    disp_risk = disp_risk.rename(
+        columns={
+            "Standing_Loans": "Standing Loans",
+            "Matured_Borrowers": "Matured",
+            "Defaulted_Borrowers": "Defaulted",
+            "Borrower_Default_Rate_Pct": "Borrower Default %",
+            "Total_Outstanding": "Outstanding (TZS)",
+            "Overdue_Balance": "Overdue (TZS)",
+            "PAR_Pct": f"PAR-{loan_term_days}",
+            "Matured_Value_Default_Pct": "Matured Val Default %",
+            "Avg_Days_Overdue": "Avg Days Overdue",
+            "Avg_Post_Loan_Repaid_Pct": "Post-Loan Repaid %",
+        }
+    )
+    st.dataframe(disp_risk, use_container_width=True, hide_index=True)
+
+    # --- Overdue & At-Risk Borrowers Watchlist ---
+    st.subheader("Overdue & At-Risk Borrowers Watchlist")
+    watchlist = risk_df[risk_df["Is_Default"] | risk_df["Is_Inactive_At_Risk"] | risk_df["Is_Legacy_Loan"]].copy()
+    if not watchlist.empty:
+        watchlist = watchlist.sort_values(
+            ["Is_Default", "Days_Overdue", "Unpaid_Balance"],
+            ascending=[False, False, False],
+            na_position="last",
+        )
+        watch_disp = watchlist[
+            [
+                "Member ID",
+                "Full Name",
+                "Village Name",
+                "Group Name",
+                "Risk Status",
+                "Date LL",
+                "Days_Since_Loan",
+                "Days_Overdue",
+                "Latest Loan",
+                "Post_Loan_Repaid",
+                "Unpaid_Balance",
+                "Date LD",
+            ]
+        ].copy()
+        watch_disp["Post_Loan_Repaid"] = watch_disp["Post_Loan_Repaid"].apply(format_tzs)
+        watch_disp["Unpaid_Balance"] = watch_disp["Unpaid_Balance"].apply(format_tzs)
+        watch_disp = watch_disp.rename(
+            columns={
+                "Date LL": "Last Loan Date",
+                "Days_Since_Loan": "Days Since Loan",
+                "Days_Overdue": "Days Overdue",
+                "Post_Loan_Repaid": "Post-Loan Repaid",
+                "Unpaid_Balance": "Outstanding Balance",
+                "Date LD": "Last Deposit Date",
+            }
+        )
+        st.dataframe(watch_disp, use_container_width=True, hide_index=True)
+
+        watch_csv = watch_disp.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            label="⬇️ Download Overdue Watchlist (CSV)",
+            data=watch_csv,
+            file_name=f"csg_overdue_watchlist_par{loan_term_days}.csv",
+            mime="text/csv",
+        )
+    else:
+        st.success("No overdue or at-risk borrowers under the current filters and thresholds.")
+
+# ==================== TAB 3: LOAN PURPOSE & LIVELIHOOD DIVERSIFICATION ====================
+with tab_purpose:
+    st.subheader("Loan Purposes & Livelihood Diversification")
+    st.caption(
+        "Tracks which activities members prefer to borrow for, and whether members with a "
+        "**fishery-dependent primary livelihood** (`FISHERIES AND MARINE RESOURCES`) borrow for "
+        "alternative livelihoods rather than extractive fishing. **Seaweed farming/products** and "
+        "**fish processing** are classified as **Alternative / Non-Fishing** livelihoods."
+    )
+
+    if f_loans.empty:
+        st.info("No loan records available for the selected filters.")
+    else:
+        # Join loans with member livelihood & gender from Users
+        member_meta = users_df[["Member ID", "Gender", "Primary Livelihood", "Education Level"]].drop_duplicates(
+            subset=["Member ID"]
+        )
+        lp_df = f_loans.merge(member_meta, on="Member ID", how="left")
+        lp_df["Primary Livelihood"] = (
+            lp_df["Primary Livelihood"].fillna("").astype(str).str.strip().replace({"": "Unspecified"})
+        )
+        lp_df["Reason for Loan"] = (
+            lp_df["Reason for Loan"].fillna("").astype(str).str.strip().replace({"": "Unspecified"})
+        )
+        lp_df["Livelihood Group"] = lp_df["Primary Livelihood"].apply(
+            lambda v: "Unspecified"
+            if v == "Unspecified"
+            else ("Fishery-Dependent" if is_fishery_livelihood(v) else "Non-Fishery Livelihood")
+        )
+        lp_df["Loan Category"] = lp_df["Reason for Loan"].apply(classify_loan_purpose)
+
+        # --- KPIs ---
+        total_loan_n = len(lp_df)
+        total_loan_tzs = lp_df["Loan Received_num"].sum()
+        top_reason_series = lp_df[lp_df["Reason for Loan"] != "Unspecified"]["Reason for Loan"].value_counts()
+        top_reason = top_reason_series.index[0] if not top_reason_series.empty else "N/A"
+        top_reason_pct = (top_reason_series.iloc[0] / total_loan_n * 100) if not top_reason_series.empty else 0.0
+
+        fisher_loans = lp_df[lp_df["Livelihood Group"] == "Fishery-Dependent"]
+        fisher_n = len(fisher_loans)
+        fisher_tzs = fisher_loans["Loan Received_num"].sum()
+        fisher_alt_n = int((fisher_loans["Loan Category"] == "Alternative / Non-Fishing").sum())
+        fisher_alt_tzs = fisher_loans.loc[
+            fisher_loans["Loan Category"] == "Alternative / Non-Fishing", "Loan Received_num"
+        ].sum()
+        fisher_div_pct = (fisher_alt_n / fisher_n * 100) if fisher_n > 0 else np.nan
+        fisher_div_tzs_pct = (fisher_alt_tzs / fisher_tzs * 100) if fisher_tzs > 0 else np.nan
+
+        pk1, pk2, pk3 = st.columns(3)
+        pk1.metric(
+            "Most Preferred Activity",
+            top_reason,
+            f"{top_reason_pct:.1f}% of {total_loan_n:,} loans ({format_tzs_compact(total_loan_tzs)})",
+            delta_color="off",
+        )
+        pk2.metric(
+            "Loans to Fishers",
+            f"{fisher_n:,}",
+            format_tzs_compact(fisher_tzs),
+            delta_color="off",
+            help=f"Loans taken by members with a fishery-dependent primary livelihood ({format_tzs(fisher_tzs)}).",
+        )
+        pk3.metric(
+            "Fisher Diversification Rate",
+            f"{fisher_div_pct:.1f}%" if pd.notna(fisher_div_pct) else "N/A",
+            f"{fisher_div_tzs_pct:.1f}% by TZS" if pd.notna(fisher_div_tzs_pct) else "No fisher loans",
+            delta_color="off",
+            help="Share of loans to fishery-dependent members used for Alternative / Non-Fishing activities (including seaweed farming and fish processing).",
+        )
+
+        st.markdown("---")
+
+        # --- What people prefer to borrow for ---
+        st.subheader("What Activities Do Members Borrow For?")
+        reason_summary = (
+            lp_df.groupby(["Reason for Loan", "Loan Category"], as_index=False)
+            .agg(
+                Loans=("Loan ID", "count"),
+                Borrowers=("Member ID", "nunique"),
+                Total_TZS=("Loan Received_num", "sum"),
+                Avg_TZS=("Loan Received_num", "mean"),
+            )
+            .sort_values("Loans", ascending=True)
+        )
+
+        pcol1, pcol2 = st.columns(2)
+        with pcol1:
+            fig_r_cnt = px.bar(
+                reason_summary,
+                x="Loans",
+                y="Reason for Loan",
+                color="Loan Category",
+                orientation="h",
+                text="Loans",
+                title="Preferred Loan Activities (by Number of Loans)",
+                labels={"Loans": "Number of Loans", "Reason for Loan": ""},
+                color_discrete_map={
+                    "Alternative / Non-Fishing": "#2A9D8F",
+                    "Fishing-Related": "#E76F51",
+                    "Unspecified": "#999999",
+                },
+            )
+            fig_r_cnt.update_traces(textposition="outside")
+            fig_r_cnt.update_layout(legend_title_text="")
+            st.plotly_chart(fig_r_cnt, use_container_width=True)
+            st.caption(
+                "Ranks stated loan purposes by how frequently members borrow for them. "
+                "Teal bars indicate alternative livelihoods (including seaweed and fish processing); coral bars indicate direct fishing."
+            )
+
+        with pcol2:
+            fig_r_val = px.bar(
+                reason_summary.sort_values("Total_TZS", ascending=True),
+                x="Total_TZS",
+                y="Reason for Loan",
+                color="Loan Category",
+                orientation="h",
+                title="Preferred Loan Activities (by Total Amount Loaned, TZS)",
+                labels={"Total_TZS": "Total Loaned (TZS)", "Reason for Loan": ""},
+                hover_data={"Avg_TZS": ":,.0f", "Borrowers": True},
+                color_discrete_map={
+                    "Alternative / Non-Fishing": "#2A9D8F",
+                    "Fishing-Related": "#E76F51",
+                    "Unspecified": "#999999",
+                },
+            )
+            fig_r_val.update_layout(legend_title_text="")
+            st.plotly_chart(fig_r_val, use_container_width=True)
+            st.caption(
+                "Shows total capital (TZS) disbursed per activity. Hover over any bar to inspect the average loan size "
+                "and number of unique borrowers behind each category."
+            )
+
+        # --- Livelihood -> Loan Purpose Flow (Sankey) ---
+        st.subheader("Primary Livelihood → Loan Activity Flow")
+        weight_mode = st.radio(
+            "Weight flow by:",
+            options=["Number of Loans", "Total Loan Amount (TZS)"],
+            horizontal=True,
+            key="csg_sankey_weight",
+        )
+        weight_col = "Loan ID" if weight_mode == "Number of Loans" else "Loan Received_num"
+        weight_agg = "count" if weight_mode == "Number of Loans" else "sum"
+
+        left_nodes = sorted(lp_df["Primary Livelihood"].unique().tolist())
+        mid_nodes = sorted(lp_df["Reason for Loan"].unique().tolist())
+        right_nodes = sorted(lp_df["Loan Category"].unique().tolist())
+
+        # Prefix internally so identical names across stages don't merge nodes
+        node_keys = (
+            [f"L::{n}" for n in left_nodes]
+            + [f"M::{n}" for n in mid_nodes]
+            + [f"R::{n}" for n in right_nodes]
+        )
+        node_labels = left_nodes + mid_nodes + right_nodes
+        node_colors = (
+            ["#E76F51" if is_fishery_livelihood(n) else "#457B9D" for n in left_nodes]
+            + ["#F4A261" for _ in mid_nodes]
+            + [
+                "#2A9D8F" if n == "Alternative / Non-Fishing" else ("#D62828" if n == "Fishing-Related" else "#999999")
+                for n in right_nodes
+            ]
+        )
+        idx_map = {k: i for i, k in enumerate(node_keys)}
+
+        link1 = lp_df.groupby(["Primary Livelihood", "Reason for Loan"], as_index=False).agg(val=(weight_col, weight_agg))
+        link2 = lp_df.groupby(["Reason for Loan", "Loan Category"], as_index=False).agg(val=(weight_col, weight_agg))
+
+        sources = (
+            [idx_map[f"L::{r}"] for r in link1["Primary Livelihood"]]
+            + [idx_map[f"M::{r}"] for r in link2["Reason for Loan"]]
+        )
+        targets = (
+            [idx_map[f"M::{r}"] for r in link1["Reason for Loan"]]
+            + [idx_map[f"R::{r}"] for r in link2["Loan Category"]]
+        )
+        values = link1["val"].tolist() + link2["val"].tolist()
+
+        fig_sankey = go.Figure(
+            data=[
+                go.Sankey(
+                    node=dict(
+                        pad=18,
+                        thickness=20,
+                        line=dict(color="white", width=0.5),
+                        label=node_labels,
+                        color=node_colors,
+                    ),
+                    link=dict(source=sources, target=targets, value=values),
+                )
+            ]
+        )
+        fig_sankey.update_layout(
+            title_text=f"Primary Livelihood → Loan Purpose → Diversification ({weight_mode})",
+            height=420,
+        )
+        st.plotly_chart(fig_sankey, use_container_width=True)
+        st.caption(
+            "Read left to right: a member's **Primary Livelihood** (left, with fishery-dependent members in coral) "
+            "flows into the **activity they borrowed for** (middle) and whether that loan supports an "
+            "**Alternative / Non-Fishing** livelihood (right). Toggle above to weight flows by loan count or TZS."
+        )
+
+        # --- Cross-tab by Primary Livelihood ---
+        st.subheader("Loan Purposes by Primary Livelihood")
+        livelihood_xtab = (
+            lp_df.groupby(["Primary Livelihood", "Reason for Loan", "Loan Category"], as_index=False)
+            .agg(Loans=("Loan ID", "count"), Total_TZS=("Loan Received_num", "sum"))
+        )
+        fig_xtab = px.bar(
+            livelihood_xtab,
+            x="Primary Livelihood",
+            y="Loans",
+            color="Reason for Loan",
+            barmode="stack",
+            title="Number of Loans by Member Primary Livelihood & Loan Reason",
+            labels={"Loans": "Number of Loans", "Primary Livelihood": ""},
+        )
+        fig_xtab.update_layout(xaxis_tickangle=-20, legend_title_text="Reason for Loan")
+        st.plotly_chart(fig_xtab, use_container_width=True)
+        st.caption(
+            "Compares loan purposes across each member livelihood group, making it easy to see whether "
+            "fishery-dependent members choose different activities than retail, handcraft, or agricultural members."
+        )
+
+        # --- Fishery-Dependent Borrowers Spotlight ---
+        st.subheader("Fishery-Dependent Borrowers Spotlight")
+        unspec_n = int((lp_df["Livelihood Group"] == "Unspecified").sum())
+        if unspec_n > 0:
+            st.caption(
+                f"Note: {unspec_n:,} of {total_loan_n:,} loans belong to members with a blank `Primary Livelihood` "
+                "in the `Users` tab and are shown under **Unspecified** above."
+            )
+
+        if not fisher_loans.empty:
+            fisher_disp = fisher_loans[
+                [
+                    "Loan ID",
+                    "Date",
+                    "Member ID",
+                    "Full Name",
+                    "Gender",
+                    "Village",
+                    "Group",
+                    "Loan Received",
+                    "Reason for Loan",
+                    "Loan Category",
+                ]
+            ].copy()
+            st.dataframe(fisher_disp, use_container_width=True, hide_index=True)
+
+            fisher_csv = fisher_disp.to_csv(index=False).encode("utf-8")
+            st.download_button(
+                label="⬇️ Download Fishery-Dependent Loans (CSV)",
+                data=fisher_csv,
+                file_name="csg_fishery_dependent_loans.csv",
+                mime="text/csv",
+            )
+        else:
+            st.info("No loans recorded for members with a fishery-dependent primary livelihood under the current filters.")
+
+# ==================== TAB 4: MEMBER DEMOGRAPHICS ====================
 with tab_demo:
     col1, col2 = st.columns(2)
 
@@ -445,6 +1176,10 @@ with tab_demo:
                 color_discrete_map={"F": "#457B9D", "M": "#A8DADC"},
             )
             st.plotly_chart(fig_edu, use_container_width=True)
+            st.caption(
+                "Shows the formal education background of group members by gender, "
+                "helping tailor financial literacy and bookkeeping support."
+            )
         else:
             st.info("No education level data available for the selected filters.")
 
@@ -466,26 +1201,34 @@ with tab_demo:
                 color_discrete_sequence=["#2A9D8F"],
             )
             st.plotly_chart(fig_liv, use_container_width=True)
+            st.caption(
+                "Displays the primary economic activities members rely on before or alongside group loans, "
+                "indicating the share of fishery-dependent vs. non-fishery livelihoods."
+            )
         else:
             st.info("No primary livelihood data available for the selected filters.")
 
     col3, col4 = st.columns(2)
 
     with col3:
-        repay_df = f_users.dropna(subset=["Repayment Rate_pct"])
+        repay_df = f_users.dropna(subset=["True_Repayment_Pct"])
         if not repay_df.empty:
             fig_rep = px.histogram(
                 repay_df,
-                x="Repayment Rate_pct",
+                x="True_Repayment_Pct",
                 nbins=20,
                 color="Gender",
-                title="Distribution of Latest-Loan Repayment Rates (%)",
-                labels={"Repayment Rate_pct": "Repayment Rate (%)"},
+                title="Distribution of Latest-Loan Repayment Progress (%)",
+                labels={"True_Repayment_Pct": "Post-Loan Repayment Progress (%)"},
                 color_discrete_map={"F": "#457B9D", "M": "#A8DADC"},
             )
             st.plotly_chart(fig_rep, use_container_width=True)
+            st.caption(
+                "Shows how much of each borrower's latest loan has been repaid by payments made *after* the loan date "
+                "(`min(100%, Post-Loan Payments / Latest Loan)`), independent of prior savings."
+            )
         else:
-            st.info("No loan repayment rate records available for the selected filters.")
+            st.info("No loan repayment records available for the selected filters.")
 
     with col4:
         loan_status = pd.DataFrame(
@@ -504,6 +1247,10 @@ with tab_demo:
             color_discrete_map={"Standing Loan": "#E76F51", "No Standing Loan": "#2A9D8F"},
         )
         st.plotly_chart(fig_status, use_container_width=True)
+        st.caption(
+            "Proportion of members currently carrying a negative balance (`Standing Loan`) versus those "
+            "who are debt-free or eligible for a new loan."
+        )
 
 # ==================== TAB 3: DEPOSITS & LOANS ====================
 with tab_tx:
@@ -514,7 +1261,8 @@ with tab_tx:
         st.metric(
             "Recorded Deposit Transactions",
             f"{len(f_deposits):,}",
-            format_tzs(f_deposits["Deposit Amount_num"].sum()) if not f_deposits.empty else "TSh 0",
+            format_tzs_compact(f_deposits["Deposit Amount_num"].sum()) if not f_deposits.empty else "TSh 0",
+            delta_color="off",
         )
         dep_valid = f_deposits.dropna(subset=["Date_dt", "Deposit Amount_num"])
         if not dep_valid.empty:
@@ -532,6 +1280,10 @@ with tab_tx:
                 labels={"Date_dt": "Date", "Deposit Amount_num": "Deposit Amount (TZS)"},
             )
             st.plotly_chart(fig_dep_ts, use_container_width=True)
+            st.caption(
+                "Tracks when cash deposits (both savings and loan repayments) were recorded, "
+                "colored by group to highlight collection dates and contribution volume."
+            )
         else:
             st.info("No deposit transactions for the selected filters.")
 
@@ -540,7 +1292,8 @@ with tab_tx:
         st.metric(
             "Recorded Loan Disbursements",
             f"{len(f_loans):,}",
-            format_tzs(f_loans["Loan Received_num"].sum()) if not f_loans.empty else "TSh 0",
+            format_tzs_compact(f_loans["Loan Received_num"].sum()) if not f_loans.empty else "TSh 0",
+            delta_color="off",
         )
         loan_valid = f_loans.dropna(subset=["Date_dt", "Loan Received_num"])
         if not loan_valid.empty:
@@ -558,6 +1311,10 @@ with tab_tx:
                 labels={"Date_dt": "Date", "Loan Received_num": "Loan Amount (TZS)"},
             )
             st.plotly_chart(fig_loan_ts, use_container_width=True)
+            st.caption(
+                "Shows the timing and total value of loan disbursements across groups, "
+                "making lending cycles and peak credit demand easy to spot."
+            )
         else:
             st.info("No loan records for the selected filters.")
 
@@ -581,6 +1338,9 @@ with tab_tx:
             )
             fig_reason.update_traces(texttemplate="%{text} loans", textposition="outside")
             st.plotly_chart(fig_reason, use_container_width=True)
+            st.caption(
+                "Summarizes total TZS lent by stated purpose, with the number of individual loans labeled at the end of each bar."
+            )
 
     with st.expander("View Deposit Transactions Table"):
         dep_cols = [c for c in ["Deposit ID", "Date", "Member ID", "Full Name", "Village", "Group", "Deposit Amount", "Deposit Type"] if c in f_deposits.columns]

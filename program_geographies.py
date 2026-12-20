@@ -177,9 +177,10 @@ if grouped_interventions is not None and cma_spatial_gdf is not None and mpa_spa
         if pd.isna(row.geometry) or row.geometry.is_empty:
             continue
             
-        # Get centroid location for the marker
-        c_lat = row.geometry.centroid.y
-        c_lon = row.geometry.centroid.x
+        # Get an interior point for the marker so labels stay inside curved coastal polygons
+        rep_pt = row.geometry.representative_point()
+        c_lat = rep_pt.y
+        c_lon = rep_pt.x
         cma_name = str(row.get('name', ''))
         
         # Build the badge squares HTML
@@ -194,6 +195,7 @@ if grouped_interventions is not None and cma_spatial_gdf is not None and mpa_spa
         # Combine the label and the badges into a single stacked column (flex-direction: column)
         combined_marker_html = f"""
         <div style="
+            pointer-events: none;
             display: flex; 
             flex-direction: column; 
             align-items: center; 
@@ -265,8 +267,29 @@ if grouped_interventions is not None and cma_spatial_gdf is not None and mpa_spa
         unsafe_allow_html=True
     )
 
-    # Render the map 
-    st_folium(m, width="100%", height=650, key="wcs_map") 
+    # Render the map (only return last_active_drawing to avoid reruns on pan/zoom)
+    st_folium(
+        m,
+        width="100%",
+        height=650,
+        key="wcs_map",
+        returned_objects=["last_active_drawing"],
+    )
+
+    # Color legend below the map
+    legend_items = "".join(
+        f'<span style="display:inline-flex; align-items:center; font-size:13px; color:#212529; font-weight:500;">'
+        f'<span style="width:12px; height:12px; background-color:{color}; border-radius:3px; '
+        f'border:1px solid rgba(0,0,0,0.3); display:inline-block; margin-right:6px;"></span>'
+        f'{label}</span>'
+        for label, color in INITIATIVE_COLORS.items()
+    )
+    st.markdown(
+        f'<div style="display:flex; flex-wrap:wrap; gap:10px 18px; padding:10px 14px; '
+        f'background-color:#f8f9fa; border:1px solid #e9ecef; border-radius:8px; margin-top:8px;">'
+        f'{legend_items}</div>',
+        unsafe_allow_html=True,
+    ) 
             
 else:
     st.info("Configuration check: Awaiting data from both web source connection and filesystem path frameworks.")
