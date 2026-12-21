@@ -247,6 +247,35 @@ def load_csg_data(sheet_id: str) -> dict[str, pd.DataFrame]:
         loans["Loan Received_num"] = parse_tzs(loans["Loan Received"])
     if "Date" in loans.columns:
         loans["Date_dt"] = loans["Date"].apply(parse_mixed_date)
+    if "Expiration" in loans.columns:
+        loans["Expiration"] = loans["Expiration"].astype(str).str.strip().replace({"nan": "", "None": "", "#N/A": ""})
+        exp_dt = loans["Expiration"].apply(parse_mixed_date)
+        # Filter out spreadsheet sentinel dates (e.g. 6/30/1900 from EDATE on an empty cell)
+        loans["Expiration_dt"] = exp_dt.where(exp_dt.dt.year >= 2000, pd.NaT)
+    else:
+        loans["Expiration"] = ""
+        loans["Expiration_dt"] = pd.NaT
+
+    # Attach latest loan's Expiration date to each member in Users (matches XLOOKUP(..., -1))
+    if not loans.empty and "Member ID" in loans.columns:
+        latest_exp = (
+            loans.groupby("Member ID", as_index=False)
+            .last()[["Member ID", "Expiration", "Expiration_dt"]]
+            .rename(columns={"Expiration": "Latest_Loan_Expiration", "Expiration_dt": "Latest_Loan_Expiration_dt"})
+        )
+        users = users.merge(latest_exp, on="Member ID", how="left")
+    else:
+        users["Latest_Loan_Expiration"] = ""
+        users["Latest_Loan_Expiration_dt"] = pd.NaT
+
+    # Fallback: if a dated loan has no valid Expiration_dt, default to 6 months after Date LL
+    fallback_exp = users["Date LL_dt"].apply(lambda d: d + pd.DateOffset(months=6) if pd.notna(d) else pd.NaT)
+    users["Latest_Loan_Expiration_dt"] = users["Latest_Loan_Expiration_dt"].fillna(fallback_exp)
+    users["Latest_Loan_Expiration"] = np.where(
+        users["Latest_Loan_Expiration_dt"].notna(),
+        users["Latest_Loan_Expiration_dt"].dt.strftime("%Y-%m-%d"),
+        "",
+    )
 
     # --- Clean Bank Accounts ---
     bank_accounts = raw["Bank Accounts"].copy()
@@ -531,20 +560,22 @@ with tab_risk:
     st.subheader("Loan Default & Portfolio at Risk (PAR) by Group")
     st.caption(
         "Every deposit made **after** a member's latest loan date (`Date LL`) is allocated to repaying that loan. "
-        "A loan is classified as **Default (Overdue)** once `Date LL` is older than the loan term and "
-        "unpaid principal (`Latest Loan − Post-Loan Payments`) remains above zero. "
+        "A loan is classified as **Default (Overdue)** once it passes its **Expiration** date (from the `Loans` tab, "
+        "normally 6 months from request; plus any optional grace period) with unpaid principal "
+        "(`Latest Loan − Post-Loan Payments`) remaining above zero. "
         "**PAR** is the overdue unpaid principal divided by total active unpaid loan principal."
     )
 
     ctrl1, ctrl2, ctrl3 = st.columns(3)
     with ctrl1:
-        loan_term_days = st.slider(
-            "Loan Term (days):",
-            min_value=30,
-            max_value=365,
-            value=90,
+        par_grace_days = st.slider(
+            "Days Past Expiration (PAR threshold):",
+            min_value=0,
+            max_value=180,
+            value=0,
             step=15,
-            key="csg_loan_term_days",
+            key="csg_par_grace_days",
+            help="0 = any loan past its Expiration date; 30 = PAR-30 (30+ days past expiration); 90 = PAR-90.",
         )
     with ctrl2:
         inactivity_days = st.slider(
@@ -554,7 +585,7 @@ with tab_risk:
             value=60,
             step=15,
             key="csg_inactivity_days",
-            help="Flags non-matured unpaid loans with no repayment deposit recorded in this many days.",
+            help="Flags non-expired unpaid loans with no repayment deposit recorded in this many days.",
         )
     with ctrl3:
         ref_date_input = st.date_input(
@@ -563,6 +594,8 @@ with tab_risk:
             key="csg_ref_date",
         )
     ref_ts = pd.Timestamp(ref_date_input)
+    par_label = "PAR (Overdue)" if par_grace_days == 0 else f"PAR-{par_grace_days}"
+    default_status_label = "Default (Expired)" if par_grace_days == 0 else f"Default (>{par_grace_days}d past exp)"
 
     # Allocate all deposits strictly after Date LL and up to Reference Date toward repaying the latest loan
     risk_df = f_users.drop(columns=["Post_Loan_Repaid"], errors="ignore").copy()
@@ -592,6 +625,7 @@ with tab_risk:
     risk_df["Post_Loan_Repaid"] = risk_df["Post_Loan_Repaid"].fillna(0.0)
     risk_df["Days_Since_Loan"] = (ref_ts - risk_df["Date LL_dt"]).dt.days
     risk_df["Days_Since_Repayment"] = (ref_ts - risk_df["Last_Repayment_dt"]).dt.days
+    risk_df["Days_Past_Expiration"] = (ref_ts - risk_df["Latest_Loan_Expiration_dt"]).dt.days
 
     # Only consider loans already disbursed on or before ref_ts
     has_dated_loan = (
@@ -614,11 +648,16 @@ with tab_risk:
         ),
     )
     risk_df["Has_Active_Unpaid_Loan"] = risk_df["Unpaid_Balance"] > 0
-    risk_df["Is_Matured"] = has_dated_loan & (risk_df["Days_Since_Loan"] >= loan_term_days)
+    if par_grace_days == 0:
+        past_threshold = risk_df["Days_Past_Expiration"] > 0
+    else:
+        past_threshold = risk_df["Days_Past_Expiration"] >= par_grace_days
+
+    risk_df["Is_Matured"] = has_dated_loan & risk_df["Latest_Loan_Expiration_dt"].notna() & past_threshold
     risk_df["Is_Default"] = risk_df["Is_Matured"] & risk_df["Has_Active_Unpaid_Loan"]
     risk_df["Days_Overdue"] = np.where(
         risk_df["Is_Default"],
-        (risk_df["Days_Since_Loan"] - loan_term_days).clip(lower=0),
+        risk_df["Days_Past_Expiration"].clip(lower=0),
         np.nan,
     )
     risk_df["Is_Legacy_Loan"] = (
@@ -650,7 +689,7 @@ with tab_risk:
             risk_df["Has_Active_Unpaid_Loan"],
         ],
         [
-            f"Default (>{loan_term_days}d)",
+            default_status_label,
             "Legacy Loan (No Date)",
             f"At Risk (Inactive ≥{inactivity_days}d)",
             "Current Unpaid Loan",
@@ -673,7 +712,7 @@ with tab_risk:
 
     rk1, rk2, rk3 = st.columns(3)
     rk1.metric(
-        f"PAR-{loan_term_days}",
+        par_label,
         f"{par_pct:.1f}%" if pd.notna(par_pct) else "N/A",
         f"{format_tzs_compact(overdue_balance)} of {format_tzs_compact(total_outstanding)} overdue",
         delta_color="off",
@@ -685,16 +724,16 @@ with tab_risk:
     rk2.metric(
         "Borrower Default Rate",
         f"{borrower_default_rate:.1f}%" if pd.notna(borrower_default_rate) else "N/A",
-        f"{default_count:,} of {matured_count:,} matured borrowers",
+        f"{default_count:,} of {matured_count:,} expired loans",
         delta_color="off",
-        help="Share of matured borrowers (past loan term) whose post-loan payments have not yet covered their latest loan.",
+        help="Share of expired loans whose post-loan payments have not yet covered the latest loan.",
     )
     rk3.metric(
         f"At Risk (Inactive ≥{inactivity_days}d)",
         f"{inactive_count:,}",
-        "non-matured unpaid loans",
+        "non-expired unpaid loans",
         delta_color="off",
-        help="Non-matured unpaid loans with no post-loan repayment deposit recorded for at least the inactivity threshold.",
+        help="Non-expired unpaid loans with no post-loan repayment deposit recorded for at least the inactivity threshold.",
     )
 
     st.markdown("---")
@@ -744,7 +783,7 @@ with tab_risk:
         )
         rate_plot_df["Metric"] = rate_plot_df["Metric"].replace(
             {
-                "PAR_Pct": f"PAR-{loan_term_days} (%)",
+                "PAR_Pct": f"{par_label} (%)",
                 "Borrower_Default_Rate_Pct": "Borrower Default Rate (%)",
             }
         )
@@ -754,18 +793,18 @@ with tab_risk:
             y="Rate (%)",
             color="Metric",
             barmode="group",
-            title=f"PAR-{loan_term_days} & Borrower Default Rate by Group (%)",
+            title=f"{par_label} & Borrower Default Rate by Group (%)",
             color_discrete_map={
-                f"PAR-{loan_term_days} (%)": "#D62828",
+                f"{par_label} (%)": "#D62828",
                 "Borrower Default Rate (%)": "#F77F00",
             },
         )
         fig_par.update_layout(xaxis_tickangle=-35, yaxis_range=[0, 105], legend_title_text="")
         st.plotly_chart(fig_par, use_container_width=True)
         st.caption(
-            f"**PAR-{loan_term_days}** (red) measures the share of outstanding loan *value* overdue past {loan_term_days} days, "
-            "while **Borrower Default Rate** (orange) measures the share of matured *borrowers* still in debt. "
-            "When PAR exceeds the borrower rate, larger loans are disproportionately overdue."
+            f"**{par_label}** (red) measures the share of active unpaid loan *value* past its Expiration date "
+            f"(+{par_grace_days}d grace), while **Borrower Default Rate** (orange) measures the share of expired *borrowers* "
+            "still carrying unpaid principal. When PAR exceeds the borrower rate, larger loans are disproportionately overdue."
         )
 
     with rc2:
@@ -784,7 +823,7 @@ with tab_risk:
                 title="Outstanding Loan Portfolio by Risk Status & Group (TZS)",
                 labels={"Unpaid_Balance": "Unpaid Loan Principal (TZS)"},
                 color_discrete_map={
-                    f"Default (>{loan_term_days}d)": "#D62828",
+                    default_status_label: "#D62828",
                     "Legacy Loan (No Date)": "#6D597A",
                     f"At Risk (Inactive ≥{inactivity_days}d)": "#F77F00",
                     "Current Unpaid Loan": "#2A9D8F",
@@ -833,14 +872,14 @@ with tab_risk:
     )
     disp_risk = disp_risk.rename(
         columns={
-            "Standing_Loans": "Standing Loans",
-            "Matured_Borrowers": "Matured",
+            "Standing_Loans": "Unpaid Loans",
+            "Matured_Borrowers": "Expired",
             "Defaulted_Borrowers": "Defaulted",
             "Borrower_Default_Rate_Pct": "Borrower Default %",
             "Total_Outstanding": "Outstanding (TZS)",
             "Overdue_Balance": "Overdue (TZS)",
-            "PAR_Pct": f"PAR-{loan_term_days}",
-            "Matured_Value_Default_Pct": "Matured Val Default %",
+            "PAR_Pct": par_label,
+            "Matured_Value_Default_Pct": "Expired Val Default %",
             "Avg_Days_Overdue": "Avg Days Overdue",
             "Avg_Post_Loan_Repaid_Pct": "Post-Loan Repaid %",
         }
@@ -864,7 +903,7 @@ with tab_risk:
                 "Group Name",
                 "Risk Status",
                 "Date LL",
-                "Days_Since_Loan",
+                "Latest_Loan_Expiration",
                 "Days_Overdue",
                 "Latest Loan",
                 "Post_Loan_Repaid",
@@ -877,10 +916,10 @@ with tab_risk:
         watch_disp = watch_disp.rename(
             columns={
                 "Date LL": "Last Loan Date",
-                "Days_Since_Loan": "Days Since Loan",
+                "Latest_Loan_Expiration": "Expiration Date",
                 "Days_Overdue": "Days Overdue",
                 "Post_Loan_Repaid": "Post-Loan Repaid",
-                "Unpaid_Balance": "Outstanding Balance",
+                "Unpaid_Balance": "Unpaid Principal",
                 "Date LD": "Last Deposit Date",
             }
         )
@@ -890,7 +929,7 @@ with tab_risk:
         st.download_button(
             label="⬇️ Download Overdue Watchlist (CSV)",
             data=watch_csv,
-            file_name=f"csg_overdue_watchlist_par{loan_term_days}.csv",
+            file_name=f"csg_overdue_watchlist_par{par_grace_days}.csv",
             mime="text/csv",
         )
     else:
@@ -1347,7 +1386,7 @@ with tab_tx:
         st.dataframe(f_deposits[dep_cols], use_container_width=True, hide_index=True)
 
     with st.expander("View Loan Transactions Table"):
-        loan_cols = [c for c in ["Loan ID", "Date", "Member ID", "Full Name", "Village", "Group", "Loan Received", "Reason for Loan"] if c in f_loans.columns]
+        loan_cols = [c for c in ["Loan ID", "Date", "Expiration", "Member ID", "Full Name", "Village", "Group", "Loan Received", "Reason for Loan"] if c in f_loans.columns]
         st.dataframe(f_loans[loan_cols], use_container_width=True, hide_index=True)
 
 # ==================== TAB 4: BANK ACCOUNTS ====================
